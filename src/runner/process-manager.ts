@@ -24,9 +24,25 @@ const SERVICE_COLORS = [
   chalk.red,
 ];
 
+export async function killProcessTree(pid: number): Promise<void> {
+  if (process.platform === 'win32') {
+    await execa('taskkill', ['/pid', String(pid), '/T', '/F'], { reject: false });
+    return;
+  }
+
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // Process may already be dead
+  }
+}
+
 export class ProcessManager {
   private services: RunningService[] = [];
   private isShuttingDown = false;
+  private shutdownPromise?: Promise<void>;
+  private resolveRun?: () => void;
+  private signalHandler?: () => void;
 
   constructor(services: ComponentService[]) {
     this.services = services.map((svc, i) => ({
@@ -51,14 +67,9 @@ export class ProcessManager {
       this.startService(item, projectRoot);
     }
 
-    // Keep running until shutdown
+    // Keep running until shutdown completes
     await new Promise<void>(resolve => {
-      const checkInterval = setInterval(() => {
-        if (this.isShuttingDown) {
-          clearInterval(checkInterval);
-          resolve();
-        }
-      }, 500);
+      this.resolveRun = resolve;
     });
   }
 
@@ -135,36 +146,84 @@ export class ProcessManager {
     }
   }
 
-  private registerSignalHandlers(): void {
-    const handleExit = () => {
-      if (this.isShuttingDown) return;
-      this.isShuttingDown = true;
-      console.log('\n' + chalk.yellow('Shutting down all services gracefully...'));
+  async shutdown(): Promise<void> {
+    if (this.shutdownPromise) {
+      return this.shutdownPromise;
+    }
 
-      for (const item of this.services) {
-        if (item.subprocess && item.subprocess.pid) {
+    this.isShuttingDown = true;
+    console.log('\n' + chalk.yellow('Shutting down all services gracefully...'));
+
+    this.shutdownPromise = (async () => {
+      const activeServices = this.services.filter(
+        item =>
+          item.subprocess &&
+          item.subprocess.pid &&
+          item.status !== 'stopped' &&
+          item.status !== 'failed'
+      );
+
+      if (process.platform === 'win32') {
+        await Promise.allSettled(
+          activeServices.map(item => killProcessTree(item.subprocess!.pid!))
+        );
+      } else {
+        for (const item of activeServices) {
           try {
-            item.subprocess.kill('SIGTERM');
+            item.subprocess!.kill('SIGTERM');
           } catch {
             // Process may already be dead
           }
         }
-      }
 
-      setTimeout(() => {
-        // Force kill if lingering
-        for (const item of this.services) {
-          if (item.subprocess && item.subprocess.pid) {
+        // Wait up to 1500ms for services to exit cleanly before force-killing
+        const waitAll = Promise.allSettled(activeServices.map(item => item.subprocess!));
+        const timeout = new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 1500));
+        const result = await Promise.race([waitAll, timeout]);
+
+        if (result === 'timeout') {
+          for (const item of activeServices) {
             try {
-              item.subprocess.kill('SIGKILL');
-            } catch {}
+              item.subprocess!.kill('SIGKILL');
+            } catch {
+              // Process may already be dead
+            }
           }
         }
+      }
+
+      for (const item of activeServices) {
+        item.status = 'stopped';
+      }
+
+      this.cleanupSignalHandlers();
+      this.resolveRun?.();
+    })();
+
+    return this.shutdownPromise;
+  }
+
+  private registerSignalHandlers(): void {
+    const handleExit = () => {
+      if (this.isShuttingDown) {
+        // Second Ctrl+C forces immediate exit
+        process.exit(1);
+      }
+      void this.shutdown().finally(() => {
         process.exit(0);
-      }, 1500);
+      });
     };
 
-    process.once('SIGINT', handleExit);
-    process.once('SIGTERM', handleExit);
+    this.signalHandler = handleExit;
+    process.on('SIGINT', handleExit);
+    process.on('SIGTERM', handleExit);
+  }
+
+  private cleanupSignalHandlers(): void {
+    if (this.signalHandler) {
+      process.off('SIGINT', this.signalHandler);
+      process.off('SIGTERM', this.signalHandler);
+      this.signalHandler = undefined;
+    }
   }
 }

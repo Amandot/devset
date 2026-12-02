@@ -18,7 +18,7 @@ const program = new Command();
 program
   .name('devset')
   .description('Universal, rule-based project analysis and automated environment setup tool')
-  .version(PACKAGE_VERSION);
+  .version(PACKAGE_VERSION, '-v, --version');
 
 // Global options
 program.addOption(dryRunOption);

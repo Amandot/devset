@@ -116,7 +116,7 @@ SETUP PLAN
 - `--verbose`: Show real-time subprocess stdout/stderr and debug traces.
 - `-y, --yes`: Skip interactive confirmation prompts and accept defaults.
 - `--json`: Format command output as raw JSON (supported by `analyze` and `doctor`).
-- `-V, --version`: Output installed CLI version.
+- `-v, --version`: Output installed CLI version.
 - `-h, --help`: Display command options and documentation.
 
 ---
