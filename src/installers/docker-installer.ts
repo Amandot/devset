@@ -12,7 +12,7 @@ export class DockerInstaller extends BaseInstaller {
   }
 
   async execute(step: SetupStep, context: InstallContext): Promise<CommandResult> {
-    const fullDir = path.resolve(context.projectRoot, step.directory);
+    const fullDir = this.resolveStepDir(context.projectRoot, step.directory);
     const executable = 'docker';
     const args = step.args || ['compose', 'build'];
 

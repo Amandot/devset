@@ -11,4 +11,11 @@ __pycache__/
 devset-cli.zip
 devset.config.json
 .devset/
-devset-site/Devset_Chatbot.json
+devset-site/DevSet_Chatbot.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.tgz

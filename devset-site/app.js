@@ -1,6 +1,12 @@
 const $ = s => document.querySelector(s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+}[c]));
 
 const hasGSAP = typeof gsap !== 'undefined';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -549,6 +555,9 @@ if (hasGSAP && !reducedMotion) {
 (() => {
   const CHATBOT_WEBHOOK = 'https://cloud.activepieces.com/api/v1/webhooks/xvJdHvwMGdWdxNE3JbZNr/sync';
   const STORAGE_KEY = 'devset_chat_history_v1';
+  const MAX_MSG_LEN = 1000;
+  const MIN_REQUEST_INTERVAL_MS = 2000;
+  let lastRequestAt = 0;
 
   const widget = $('#chatbotWidget');
   const toggleBtn = $('#chatbotToggle');
@@ -608,12 +617,23 @@ if (hasGSAP && !reducedMotion) {
   // Format message text: escape, linkify URLs, format commands/code
   function formatReply(text) {
     if (!text) return '';
-    let out = esc(text);
-
-    // Links: https://...
-    out = out.replace(/(https?:\/\/[^\s<]+)/g, url => {
-      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+    // Extract and safely validate URLs before HTML-escaping
+    const urlTokens = [];
+    const withUrlPlaceholders = String(text).replace(/https?:\/\/[^\s<>"'`]+/g, rawUrl => {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          const idx = urlTokens.length;
+          urlTokens.push(parsed.href);
+          return `__DEVSET_URL_${idx}__`;
+        }
+      } catch {
+        // Invalid URL; leave as plain text
+      }
+      return rawUrl;
     });
+
+    let out = esc(withUrlPlaceholders);
 
     // Inline backtick code: `cmd`
     out = out.replace(/`([^`]+)`/g, (m, code) => {
@@ -624,6 +644,12 @@ if (hasGSAP && !reducedMotion) {
     const devsetCmdRegex = /\b(npx devset|devset analyze|devset setup|devset doctor|devset run|devset clean|npm run dev:all)\b/g;
     out = out.replace(devsetCmdRegex, m => {
       return `<code class="chat-cmd-pill" data-copy="${m}" title="Click to copy">${m}</code>`;
+    });
+
+    // Restore validated URLs as safe anchor tags
+    out = out.replace(/__DEVSET_URL_(\d+)__/g, (_, idx) => {
+      const safeHref = esc(urlTokens[Number(idx)] || '');
+      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${safeHref}</a>`;
     });
 
     // Newlines to <br>
@@ -708,6 +734,18 @@ if (hasGSAP && !reducedMotion) {
   async function sendMessage(text) {
     const trimmed = (text || '').trim();
     if (!trimmed || isSending) return;
+
+    if (trimmed.length > MAX_MSG_LEN) {
+      toast(`Message too long (max ${MAX_MSG_LEN} characters)`);
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastRequestAt < MIN_REQUEST_INTERVAL_MS) {
+      toast('Please wait a moment before sending another message.');
+      return;
+    }
+    lastRequestAt = now;
 
     isSending = true;
     input.value = '';

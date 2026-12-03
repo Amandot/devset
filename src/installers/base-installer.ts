@@ -1,5 +1,6 @@
 import type { SetupStep } from '../types/setup-plan.js';
 import { runProcess, type CommandResult } from '../utils/process.js';
+import { resolveWithinRoot } from '../utils/filesystem.js';
 import { logger } from '../utils/logger.js';
 
 export interface InstallContext {
@@ -11,6 +12,14 @@ export interface InstallContext {
 export abstract class BaseInstaller {
   abstract canHandle(step: SetupStep): boolean;
   abstract execute(step: SetupStep, context: InstallContext): Promise<CommandResult>;
+
+  protected resolveStepDir(projectRoot: string, stepDirectory: string): string {
+    const resolved = resolveWithinRoot(projectRoot, stepDirectory);
+    if (!resolved) {
+      throw new Error(`Refusing to execute step outside project root: ${stepDirectory}`);
+    }
+    return resolved;
+  }
 
   protected async executeCommand(
     executable: string,

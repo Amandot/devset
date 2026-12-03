@@ -30,7 +30,7 @@ export class PythonInstaller extends BaseInstaller {
   }
 
   async execute(step: SetupStep, context: InstallContext): Promise<CommandResult> {
-    const fullDir = path.resolve(context.projectRoot, step.directory);
+    const fullDir = this.resolveStepDir(context.projectRoot, step.directory);
 
     // Case 1: Create virtual environment
     if (step.category === 'virtual-environment') {

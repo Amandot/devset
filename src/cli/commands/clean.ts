@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { fileExists, dirExists } from '../../utils/filesystem.js';
+import { fileExists, dirExists, isSymlink, resolveWithinRoot } from '../../utils/filesystem.js';
 import { logger } from '../../utils/logger.js';
 import { showBanner } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
@@ -69,10 +69,15 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
 
   for (const t of targets) {
     try {
+      const safePath = resolveWithinRoot(projectRoot, path.relative(projectRoot, t.path));
+      if (!safePath || isSymlink(safePath)) {
+        logger.warn(`Skipping unsafe or symlinked target: ${t.label}`);
+        continue;
+      }
       if (t.isDir) {
-        fs.rmSync(t.path, { recursive: true, force: true });
+        fs.rmSync(safePath, { recursive: true, force: true });
       } else {
-        fs.unlinkSync(t.path);
+        fs.unlinkSync(safePath);
       }
       logger.success(`Removed: ${t.label}`);
     } catch (err: any) {

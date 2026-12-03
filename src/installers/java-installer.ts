@@ -18,7 +18,7 @@ export class JavaInstaller extends BaseInstaller {
   }
 
   async execute(step: SetupStep, context: InstallContext): Promise<CommandResult> {
-    const fullDir = path.resolve(context.projectRoot, step.directory);
+    const fullDir = this.resolveStepDir(context.projectRoot, step.directory);
     const isWin = process.platform === 'win32';
 
     let executable = 'mvn';

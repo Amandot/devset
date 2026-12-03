@@ -3,7 +3,8 @@ import { execa, type ResultPromise } from 'execa';
 import chalk from 'chalk';
 import type { ComponentService } from '../types/project.js';
 import { logger } from '../utils/logger.js';
-import { resolveExecutable } from '../utils/process.js';
+import { resolveWithinRoot } from '../utils/filesystem.js';
+import { resolveExecutable, needsWindowsShell, assertSafeShellArgs } from '../utils/process.js';
 import { PythonInstaller } from '../installers/python-installer.js';
 
 export interface RunningService {
@@ -75,8 +76,13 @@ export class ProcessManager {
 
   private startService(item: RunningService, projectRoot: string): void {
     const svc = item.service;
-    const workingDir = path.resolve(projectRoot, svc.directory);
     const prefix = item.color(`[${item.name}] `);
+    const workingDir = resolveWithinRoot(projectRoot, svc.directory);
+    if (!workingDir) {
+      console.error(prefix + chalk.red(`Refusing to start service outside project root: ${svc.directory}`));
+      item.status = 'failed';
+      return;
+    }
 
     console.log(prefix + chalk.dim(`Starting service in ${svc.directory}...`));
 
@@ -91,15 +97,18 @@ export class ProcessManager {
       }
     }
 
-    const isWindows = process.platform === 'win32';
     const resolvedExe = resolveExecutable(command);
+    const useShell = needsWindowsShell(resolvedExe);
 
     try {
+      if (useShell) {
+        assertSafeShellArgs(resolvedExe, args);
+      }
       const subprocess = execa(resolvedExe, args, {
         cwd: workingDir,
         env: { ...process.env, ...svc.env, FORCE_COLOR: '1' },
         reject: false,
-        shell: isWindows,
+        shell: useShell,
       });
 
       item.subprocess = subprocess;

@@ -14,7 +14,7 @@ export class NpmInstaller extends BaseInstaller {
   }
 
   async execute(step: SetupStep, context: InstallContext): Promise<CommandResult> {
-    const fullDir = path.resolve(context.projectRoot, step.directory);
+    const fullDir = this.resolveStepDir(context.projectRoot, step.directory);
     const executable = resolveExecutable(step.executable || 'npm');
     const args = step.args || (step.command ? step.command.split(' ').slice(1) : ['install']);
 

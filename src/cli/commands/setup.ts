@@ -71,7 +71,9 @@ export async function setupCommand(
     logger.success('No setup changes required. Project is already configured!');
 
     if (plan.runCommands.length > 0) {
-      ServiceRunner.saveConfig(rootDir, analysis.projectName, plan.runCommands);
+      if (!options.dryRun) {
+        ServiceRunner.saveConfig(rootDir, analysis.projectName, plan.runCommands);
+      }
 
       console.log();
       console.log(chalk.bold.cyan('Configured Services:'));
@@ -137,7 +139,9 @@ export async function setupCommand(
 
     // Save config for runner
     if (plan.runCommands.length > 0) {
-      ServiceRunner.saveConfig(rootDir, analysis.projectName, plan.runCommands);
+      if (!options.dryRun) {
+        ServiceRunner.saveConfig(rootDir, analysis.projectName, plan.runCommands);
+      }
 
       console.log(chalk.bold.cyan('Configured Services:'));
       for (const svc of plan.runCommands) {

@@ -9,7 +9,7 @@ import { PythonInstaller } from '../installers/python-installer.js';
 import { JavaInstaller } from '../installers/java-installer.js';
 import { DockerInstaller } from '../installers/docker-installer.js';
 import { RuntimeValidator } from '../validators/runtime-validator.js';
-import { fileExists, readFileSafe, writeFileSafe } from '../utils/filesystem.js';
+import { fileExists, readFileSafe, writeFileSafe, resolveWithinRoot } from '../utils/filesystem.js';
 import { logger } from '../utils/logger.js';
 
 export interface ExecutionOptions {
@@ -100,10 +100,10 @@ export class ExecutionEngine {
             if (fileExists(envPath)) {
               output = '.env file already exists. Preserving existing file.';
             } else if (plan.environmentSummary.exampleFiles.length > 0) {
-              const srcFile = path.join(plan.projectRoot, plan.environmentSummary.exampleFiles[0]);
-              const template = readFileSafe(srcFile);
+              const srcFile = resolveWithinRoot(plan.projectRoot, plan.environmentSummary.exampleFiles[0]);
+              const template = srcFile ? readFileSafe(srcFile) : null;
               if (template) {
-                writeFileSafe(envPath, template);
+                writeFileSafe(envPath, template, 0o600);
                 output = `Created .env from ${plan.environmentSummary.exampleFiles[0]}`;
               }
             }
