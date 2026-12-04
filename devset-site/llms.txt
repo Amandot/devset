@@ -1,0 +1,7 @@
+# DevSet
+
+> DevSet is a CLI tool that reads a project repository and sets up Node packages, Python virtual environments, .env files, and one command to start every service.
+
+## Pages
+
+- [DevSet Home](https://dev-set.vercel.app/): Interactive overview, seven-stage setup simulator, tech detection demo, lockfile rules, and CLI command reference.
