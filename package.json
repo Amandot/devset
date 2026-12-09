@@ -1,6 +1,6 @@
 {
   "name": "devset",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Universal, rule-based project analysis and automated environment setup tool",
   "author": "Devset Team",
   "license": "MIT",
