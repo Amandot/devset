@@ -5,6 +5,14 @@ All notable changes to **DevSet CLI** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Install Script Safety (`--ignore-scripts`)**: Added global `--ignore-scripts` flag for `npm`, `yarn`, `pnpm`, and `bun`, added setup warnings for project `preinstall`/`install`/`postinstall` scripts, and clarified documentation/website copy.
+- **Website Simulator Confirmation Guard**: Added `[hidden]` CSS rule and `awaitingConfirm` state guard so Yes/No buttons hide cleanly and cannot trigger duplicate or post-abort runs.
+- **Accurate Run Command Hints**: Updated `addScriptToPackageJson` to write `"npx devset run"` and only print `npm run dev:all` when `dev:all` exists in `package.json`.
+- **System Python Protection**: Removed system Python fallbacks in `PythonInstaller` so `pip` never installs outside a detected `.venv`/`venv` virtual environment, and preferred `python3` first on POSIX.
+
 ## [1.0.0] - 2026-11-01
 
 ### Added

@@ -7,6 +7,7 @@ export interface InstallContext {
   projectRoot: string;
   dryRun?: boolean;
   verbose?: boolean;
+  ignoreScripts?: boolean;
 }
 
 export abstract class BaseInstaller {

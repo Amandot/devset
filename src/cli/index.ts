@@ -10,6 +10,7 @@ import {
   verboseOption,
   yesOption,
   jsonOption,
+  ignoreScriptsOption,
 } from './options.js';
 import { PACKAGE_VERSION } from '../utils/version.js';
 
@@ -25,6 +26,7 @@ program.addOption(dryRunOption);
 program.addOption(verboseOption);
 program.addOption(yesOption);
 program.addOption(jsonOption);
+program.addOption(ignoreScriptsOption);
 
 // Default action: devset [path]
 program
@@ -42,6 +44,7 @@ program
   .addOption(dryRunOption)
   .addOption(verboseOption)
   .addOption(yesOption)
+  .addOption(ignoreScriptsOption)
   .action(async (directory, cmdOpts, cmd) => {
     const opts = { ...program.opts(), ...(cmdOpts || {}), ...(cmd?.opts() || {}) };
     await setupCommand(directory, opts);

@@ -15,8 +15,9 @@ Security and environment safety are non-negotiable foundations of DevSet CLI.
 ## 2. Safe Subprocess Execution
 
 - **Argument Array Execution**: DevSet never passes untrusted shell strings or performs string interpolation into shell commands (`execa(file, args[])`).
-- **No Unvetted Script Execution**: DevSet never automatically executes arbitrary preinstall, postinstall, or arbitrary scripts declared in untrusted files during analysis.
+- **No Unvetted Script Execution During Analysis**: DevSet never executes `preinstall`, `postinstall`, or arbitrary scripts declared in project files during analysis (`devset analyze`). During `devset setup`, the package manager runs dependency installation, which may execute install scripts unless `--ignore-scripts` is passed.
 - **Cross-Platform Path Resolution**: On Windows, `.cmd` and `.bat` wrappers (such as `npm.cmd` or `mvnw.cmd`) are resolved safely without invoking raw arbitrary command lines.
+- **No System Python Pollution**: `pip` installations only run inside a detected `.venv`/`venv` virtual environment and fail safely rather than falling back to system Python.
 
 ---
 

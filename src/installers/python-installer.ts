@@ -46,10 +46,26 @@ export class PythonInstaller extends BaseInstaller {
       }
 
       const pyCheck = await RuntimeValidator.checkPython();
-      const pythonCmd = pyCheck.executablePath || 'python';
+      if (!pyCheck.installed || !pyCheck.executablePath) {
+        if (context.dryRun) {
+          return await this.executeCommand(
+            process.platform === 'win32' ? 'python' : 'python3',
+            ['-m', 'venv', '.venv'],
+            fullDir,
+            context
+          );
+        }
+        return {
+          stdout: '',
+          stderr: 'Python 3 was not found. Install Python 3 and try again.',
+          exitCode: 1,
+          success: false,
+          durationMs: 0,
+        };
+      }
 
       return await this.executeCommand(
-        pythonCmd,
+        pyCheck.executablePath,
         ['-m', 'venv', '.venv'],
         fullDir,
         context
@@ -60,15 +76,27 @@ export class PythonInstaller extends BaseInstaller {
     const venvPy = PythonInstaller.getVenvPython(fullDir);
 
     if (step.command?.includes('pip')) {
-      const pythonExe = venvPy || 'python';
+      if (!venvPy && !context.dryRun) {
+        return {
+          stdout: '',
+          stderr:
+            'Could not find a virtual environment (.venv). Not installing into system Python. Create one with `python3 -m venv .venv` and run devset again.',
+          exitCode: 1,
+          success: false,
+          durationMs: 0,
+        };
+      }
+      const simulatedVenvPy =
+        process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
+      const pythonExe = venvPy || simulatedVenvPy;
       const match = step.command.match(/-r\s+([^\s]+)/);
       const reqFile = match ? match[1] : 'requirements.txt';
       const args = ['-m', 'pip', 'install', '-r', reqFile];
 
-      // Also upgrade pip quietly if needed
       return await this.executeCommand(pythonExe, args, fullDir, context);
     }
 
+    // poetry, uv, and pipenv manage their own isolated virtual environments
     if (step.command?.includes('poetry')) {
       return await this.executeCommand('poetry', ['install'], fullDir, context);
     }
@@ -81,9 +109,19 @@ export class PythonInstaller extends BaseInstaller {
       return await this.executeCommand('pipenv', ['install'], fullDir, context);
     }
 
-    // Default fallback
-    const exe = step.executable || 'python';
+    // Default fallback: never allow pip or system python pip execution
+    const exe = step.executable;
     const args = step.args || [];
+    if (!exe || exe === 'pip' || exe === 'pip3' || (args.includes('pip') && !venvPy)) {
+      return {
+        stdout: '',
+        stderr:
+          'Could not find a virtual environment (.venv). Not installing into system Python. Create one with `python3 -m venv .venv` and run devset again.',
+        exitCode: 1,
+        success: false,
+        durationMs: 0,
+      };
+    }
     return await this.executeCommand(exe, args, fullDir, context);
   }
 }

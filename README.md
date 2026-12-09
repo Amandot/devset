@@ -32,7 +32,7 @@ cd fullstack-app
 npx devset
 
 # Start all services together
-npm run dev:all
+npx devset run
 ```
 
 ---
@@ -113,6 +113,7 @@ SETUP PLAN
 ### Global Options
 
 - `--dry-run`: Simulate analysis and setup plan without modifying files or installing packages.
+- `--ignore-scripts`: Do not run dependency install scripts (`npm`, `yarn`, `pnpm`, `bun`).
 - `--verbose`: Show real-time subprocess stdout/stderr and debug traces.
 - `-y, --yes`: Skip interactive confirmation prompts and accept defaults.
 - `--json`: Format command output as raw JSON (supported by `analyze` and `doctor`).
@@ -162,7 +163,7 @@ See [docs/supported-technologies.md](docs/supported-technologies.md) for the com
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/devset.git
+git clone https://github.com/Amandot/devset.git
 cd devset
 
 # Install development dependencies

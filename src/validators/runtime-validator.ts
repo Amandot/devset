@@ -14,27 +14,19 @@ export class RuntimeValidator {
    * Check Python executable availability across Windows and Unix platforms
    */
   static async checkPython(): Promise<RuntimeCheckResult> {
-    // Try 'python' then 'python3'
-    let check = await checkToolInstalled('python', ['--version']);
-    if (check.installed) {
-      return {
-        name: 'Python',
-        category: 'runtime',
-        installed: true,
-        version: check.version,
-        executablePath: 'python',
-      };
-    }
-
-    check = await checkToolInstalled('python3', ['--version']);
-    if (check.installed) {
-      return {
-        name: 'Python',
-        category: 'runtime',
-        installed: true,
-        version: check.version,
-        executablePath: 'python3',
-      };
+    // Prefer python3 first on POSIX, python first on Windows
+    const candidates = process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
+    for (const candidate of candidates) {
+      const check = await checkToolInstalled(candidate, ['--version']);
+      if (check.installed) {
+        return {
+          name: 'Python',
+          category: 'runtime',
+          installed: true,
+          version: check.version,
+          executablePath: candidate,
+        };
+      }
     }
 
     return {

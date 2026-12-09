@@ -105,6 +105,13 @@ export class ServiceRunner {
     return parsed.data as DevSetConfigFile;
   }
 
+  static hasDevAllScript(projectRoot: string): boolean {
+    const pkgPath = path.join(projectRoot, 'package.json');
+    if (!fileExists(pkgPath)) return false;
+    const pkg = readJsonSafe<any>(pkgPath);
+    return Boolean(pkg?.scripts?.['dev:all']);
+  }
+
   static addScriptToPackageJson(projectRoot: string): boolean {
     const pkgPath = path.join(projectRoot, 'package.json');
     if (!fileExists(pkgPath)) return false;
@@ -118,10 +125,10 @@ export class ServiceRunner {
       return true;
     }
 
-    pkg.scripts['dev:all'] = 'devset run';
+    pkg.scripts['dev:all'] = 'npx devset run';
     const saved = writeFileSafe(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
     if (saved) {
-      logger.success('Added "dev:all": "devset run" to package.json');
+      logger.success('Added "dev:all": "npx devset run" to package.json');
     }
     return saved;
   }

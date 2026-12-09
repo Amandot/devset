@@ -148,7 +148,7 @@ const stages = [
   ['Analyze', 'Decides what kind of project this is.', ['Frontend, backend, fullstack, monorepo, library or microservice', 'Checks whether .venv and dependencies already exist', 'Works out how each service starts (npm run dev, manage.py runserver, uvicorn)'], 'src/analyzers/'],
   ['Plan', 'Builds an ordered list of steps from what is actually missing.', ['Check runtimes (Node, Python, Java)', 'Copy .env.example to .env only if .env is missing', 'Create .venv only if absent, install only if needed', 'If nothing is missing the plan is empty: "already configured"'], 'src/core/plan-generator.ts'],
   ['Confirm', 'Shows you the plan and asks before changing anything.', ['Press Y to continue, or use --yes to skip the prompt', '--dry-run prints the steps and changes nothing'], 'src/cli/commands/setup.ts'],
-  ['Execute', 'Runs each step with the right installer.', ['npm, yarn, pnpm or bun with frozen lockfiles', 'pip installs inside the .venv, never into system Python', 'Stops on the first failed required step'], 'src/installers/, execution-engine.ts'],
+  ['Execute', 'Runs each step with the right installer.', ['npm, yarn, pnpm or bun with frozen lockfiles (may run install scripts unless --ignore-scripts is used)', 'pip installs inside the .venv, never into system Python', 'Stops on the first failed required step'], 'src/installers/, execution-engine.ts'],
   ['Run', 'Starts every service together with colored logs.', ['Prefixes like [FRONTEND] and [BACKEND]', 'Detects and prints the local URL', 'Ctrl+C stops all child processes'], 'devset run, src/runner/']
 ];
 
@@ -216,7 +216,7 @@ const P = {
 };
 
 const out = $('#out');
-let busy = false, token = 0;
+let busy = false, token = 0, awaitingConfirm = false;
 const print = h => {
   if (!out) return;
   out.innerHTML += h + '\n';
@@ -241,6 +241,7 @@ function buildPlan(p, s) {
 function showAsk() {
   const ask = $('#ask');
   if (!ask) return;
+  awaitingConfirm = true;
   ask.hidden = false;
   if (hasGSAP && !reducedMotion) {
     gsap.fromTo(ask, { opacity: 0, y: 10, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: 'back.out(1.6)' });
@@ -250,6 +251,7 @@ function showAsk() {
 async function run() {
   if (busy || !out) return;
   busy = true;
+  awaitingConfirm = false;
   const my = ++token;
   $('#run').disabled = true;
   $('#ask').hidden = true;
@@ -275,7 +277,7 @@ async function run() {
     print('\n<span class="g">✓ No setup changes required. Project is already configured!</span>');
     print('\nConfigured services:');
     p.svc.forEach(x => print('  • ' + x));
-    print('\nStart everything with: <b class="g">devset run</b>');
+    print('\nStart everything with: <b class="g">npx devset run</b>');
     return done();
   }
   print('\n<b>SETUP PLAN</b>');
@@ -304,7 +306,7 @@ async function exec(my) {
   if (!window._dry) {
     print('\nConfigured services:');
     window._p.svc.forEach(x => print('  • ' + x));
-    print('\nStart everything with: <b class="g">devset run</b> or <b class="g">npm run dev:all</b>');
+    print('\nStart everything with: <b class="g">npx devset run</b>');
   }
   done();
 }
@@ -316,16 +318,21 @@ function done() {
 
 if ($('#run')) $('#run').onclick = run;
 if ($('#yes')) $('#yes').onclick = () => {
+  if (!awaitingConfirm) return;
+  awaitingConfirm = false;
   $('#ask').hidden = true;
   print('<span class="y">y</span>');
   exec(token);
 };
 if ($('#no')) $('#no').onclick = () => {
+  if (!awaitingConfirm) return;
+  awaitingConfirm = false;
   $('#ask').hidden = true;
   print('<span class="y">n</span>\nSetup aborted by user.');
   done();
 };
 if ($('#reset')) $('#reset').onclick = () => {
+  awaitingConfirm = false;
   token++;
   out.textContent = 'Press "Run devset" to start.';
   $('#ask').hidden = true;
@@ -503,6 +510,7 @@ const optsEl = $('#opts');
 if (optsEl) {
   optsEl.innerHTML = [
     ['--dry-run', 'Preview the plan. Nothing changes.'],
+    ['--ignore-scripts', 'Do not run dependency install scripts.'],
     ['--verbose', 'Show live output from every command.'],
     ['-y, --yes', 'Skip the confirmation question.'],
     ['--json', 'Print raw JSON (analyze, doctor).']
@@ -516,7 +524,7 @@ if (safetyEl) {
   safetyEl.innerHTML = [
     ['Works offline', 'Analysis uses no AI and no network calls. Only package installs talk to npm or PyPI.'],
     ['Secrets stay hidden', 'DevSet reads only the names in .env files, never the values. It never overwrites an existing .env.'],
-    ['No shell tricks', 'Commands run as argument lists, so file contents cannot inject commands.'],
+    ['No shell tricks', 'Commands run as argument lists, so file contents cannot inject commands. Analysis never runs scripts; setup runs the package manager, which may run install scripts unless --ignore-scripts is used.'],
     ['Safe scanning', 'Depth and file limits, no symlink following, and path checks against the project root.'],
     ['Isolated Python', 'Packages go into .venv, not your system Python. An existing .venv or venv is reused.'],
     ['You stay in control', 'Nothing changes until you confirm. Clean only removes files DevSet made.']

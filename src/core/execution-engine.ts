@@ -16,6 +16,7 @@ export interface ExecutionOptions {
   dryRun?: boolean;
   verbose?: boolean;
   stopOnError?: boolean;
+  ignoreScripts?: boolean;
 }
 
 export class ExecutionEngine {
@@ -48,6 +49,7 @@ export class ExecutionEngine {
       projectRoot: plan.projectRoot,
       dryRun,
       verbose,
+      ignoreScripts: !!options.ignoreScripts,
     };
 
     if (plan.steps.length === 0) {

@@ -5,6 +5,7 @@ export interface GlobalCliOptions {
   verbose?: boolean;
   yes?: boolean;
   json?: boolean;
+  ignoreScripts?: boolean;
 }
 
 export const dryRunOption = new Option(
@@ -25,4 +26,9 @@ export const yesOption = new Option(
 export const jsonOption = new Option(
   '--json',
   'Output results in JSON format'
+);
+
+export const ignoreScriptsOption = new Option(
+  '--ignore-scripts',
+  'Do not run dependency install scripts'
 );
