@@ -1,0 +1,14 @@
+{
+  "name": "devset-site",
+  "version": "1.0.0",
+  "description": "DevSet landing page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "echo 'Static site - open index.html in browser'",
+    "build": "echo 'No build step required for static site'"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^1.4.1"
+  }
+}
