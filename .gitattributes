@@ -1,0 +1,2 @@
+# Match Prettier's LF output even when Git enables autocrlf on Windows.
+*.ts text eol=lf

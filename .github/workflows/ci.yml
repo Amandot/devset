@@ -87,11 +87,18 @@ jobs:
           gradle wrapper
           node "$cli" setup --yes
           test -f build/libs/demo.jar
+      - name: Install Conda with Miniforge
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          activate-environment: ''
+          auto-activate: true
       - name: Create a local Conda environment
+        shell: bash -el {0}
         run: |
-          export PATH="$CONDA/bin:$PATH"
+          node -e "require('node:child_process').execFileSync('conda', ['--version'], {stdio: 'inherit'})"
           cli="$PWD/dist/cli.js"
           cd "$(mktemp -d)"
           printf 'channels: [conda-forge, nodefaults]\ndependencies: [python=3.12]\n' > environment.yml
           node "$cli" setup --yes
-          test -x .devset/conda/bin/python
+          .devset/conda/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 12)'
