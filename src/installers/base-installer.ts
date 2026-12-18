@@ -1,11 +1,12 @@
 import type { SetupStep } from '../types/setup-plan.js';
 import { runProcess, type CommandResult } from '../utils/process.js';
 import { resolveWithinRoot } from '../utils/filesystem.js';
-import { logger } from '../utils/logger.js';
 
 export interface InstallContext {
   projectRoot: string;
   dryRun?: boolean;
+  signal?: AbortSignal;
+  onOutput?: (stream: 'stdout' | 'stderr', data: string) => void;
   verbose?: boolean;
   ignoreScripts?: boolean;
 }
@@ -29,7 +30,6 @@ export abstract class BaseInstaller {
     context: InstallContext
   ): Promise<CommandResult> {
     if (context.dryRun) {
-      logger.info(`[DRY-RUN] Would run: ${executable} ${args.join(' ')} in ${cwd}`);
       return {
         stdout: '[dry-run simulated success]',
         stderr: '',
@@ -41,15 +41,16 @@ export abstract class BaseInstaller {
 
     return await runProcess(executable, args, {
       cwd,
+      signal: context.signal,
       timeoutMs: 600000, // 10 min timeout for large dependency installations
-      onStdout: data => {
+      onStdout: (data) => {
         if (context.verbose) {
-          process.stdout.write(data);
+          context.onOutput?.('stdout', data);
         }
       },
-      onStderr: data => {
+      onStderr: (data) => {
         if (context.verbose) {
-          process.stderr.write(data);
+          context.onOutput?.('stderr', data);
         }
       },
     });

@@ -13,20 +13,13 @@ export interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
   timeoutMs?: number;
+  signal?: AbortSignal;
   captureOutput?: boolean;
   onStdout?: (data: string) => void;
   onStderr?: (data: string) => void;
 }
 
-const WINDOWS_BATCH_TOOLS = new Set([
-  'npm',
-  'npx',
-  'yarn',
-  'pnpm',
-  'bun',
-  'mvn',
-  'gradle',
-]);
+const WINDOWS_BATCH_TOOLS = new Set(['npm', 'npx', 'yarn', 'pnpm', 'bun', 'mvn', 'gradle']);
 
 // Characters interpreted by cmd.exe when shell: true is required for .cmd/.bat wrappers
 const UNSAFE_SHELL_ARG_PATTERN = /[&\r\n\0|;><`^%]/;
@@ -87,7 +80,7 @@ export async function runProcess(
   const useShell = needsWindowsShell(file);
   if (useShell) {
     assertSafeShellArgs(file, args);
-  } else if (args.some(a => a.includes('\0')) || file.includes('\0')) {
+  } else if (args.some((a) => a.includes('\0')) || file.includes('\0')) {
     throw new Error('Null byte detected in command or arguments');
   }
 
@@ -96,6 +89,7 @@ export async function runProcess(
     env: { ...process.env, ...options.env },
     timeout: options.timeoutMs ?? 300000, // 5 min default
     reject: false,
+    cancelSignal: options.signal,
     shell: useShell, // Only enabled for .cmd/.bat wrappers on Windows
   };
 
@@ -121,12 +115,13 @@ export async function runProcess(
 
     return {
       stdout: (result.stdout as string) || '',
-      stderr: (result.stderr as string) || '',
-      exitCode: result.exitCode ?? 0,
-      success: (result.exitCode ?? 0) === 0,
+      stderr: (result.stderr as string) || (result.failed ? result.shortMessage : '') || '',
+      exitCode: result.exitCode ?? 1,
+      success: !result.failed && result.exitCode === 0,
       durationMs,
     };
-  } catch (error: any) {
+  } catch (cause) {
+    const error = cause as Partial<CommandResult> & { message?: string };
     const durationMs = Date.now() - startTime;
     return {
       stdout: error.stdout || '',

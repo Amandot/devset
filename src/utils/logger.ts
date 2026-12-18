@@ -72,8 +72,8 @@ export class Logger {
   }
 
   debug(msg: string): void {
-    if (this.level === 'debug') {
-      console.log(chalk.magenta('🔍 [DEBUG] ') + chalk.dim(msg));
+    if (this.isVerbose()) {
+      console.error(chalk.magenta('🔍 [DEBUG] ') + chalk.dim(msg));
     }
   }
 
@@ -90,14 +90,25 @@ export class Logger {
   table(head: string[], rows: (string | number)[][]): void {
     if (this.level === 'silent') return;
     const table = new Table({
-      head: head.map(h => chalk.cyan.bold(h)),
+      head: head.map((h) => chalk.cyan.bold(h)),
       style: { head: [], border: ['dim'] },
       chars: {
-        'top': '─', 'top-mid': '┬', 'top-left': '┌', 'top-right': '┐',
-        'bottom': '─', 'bottom-mid': '┴', 'bottom-left': '└', 'bottom-right': '┘',
-        'left': '│', 'left-mid': '├', 'mid': '─', 'mid-mid': '┼',
-        'right': '│', 'right-mid': '┤', 'middle': '│'
-      }
+        top: '─',
+        'top-mid': '┬',
+        'top-left': '┌',
+        'top-right': '┐',
+        bottom: '─',
+        'bottom-mid': '┴',
+        'bottom-left': '└',
+        'bottom-right': '┘',
+        left: '│',
+        'left-mid': '├',
+        mid: '─',
+        'mid-mid': '┼',
+        right: '│',
+        'right-mid': '┤',
+        middle: '│',
+      },
     });
 
     for (const r of rows) {

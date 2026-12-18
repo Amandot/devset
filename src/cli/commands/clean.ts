@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import inquirer from 'inquirer';
 import chalk from 'chalk';
-import { fileExists, dirExists, isSymlink, resolveWithinRoot } from '../../utils/filesystem.js';
+import { owned } from '../../utils/artifacts.js';
 import { logger } from '../../utils/logger.js';
 import { showBanner } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
@@ -12,31 +12,11 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
   showBanner();
   logger.info('Scanning for DevSet artifacts and generated virtual environments...');
 
-  const targets: Array<{ label: string; path: string; isDir: boolean }> = [];
-
-  const configFile = path.join(projectRoot, 'devset.config.json');
-  if (fileExists(configFile)) {
-    targets.push({ label: 'DevSet configuration (devset.config.json)', path: configFile, isDir: false });
-  }
-
-  // Scan for .venv directories in root and immediate subdirs
-  const venvRoot = path.join(projectRoot, '.venv');
-  if (dirExists(venvRoot)) {
-    targets.push({ label: 'Root Python virtual environment (.venv)', path: venvRoot, isDir: true });
-  }
-
-  try {
-    const entries = fs.readdirSync(projectRoot, { withFileTypes: true });
-    for (const ent of entries) {
-      if (ent.isDirectory() && ent.name !== 'node_modules' && !ent.name.startsWith('.')) {
-        const subVenv = path.join(projectRoot, ent.name, '.venv');
-        if (dirExists(subVenv)) {
-          targets.push({ label: `Component virtual environment (${ent.name}/.venv)`, path: subVenv, isDir: true });
-        }
-      }
-    }
-  } catch {}
-
+  const targets = owned(projectRoot).map(({ file, dir }) => ({
+    path: file,
+    label: path.relative(projectRoot, file),
+    isDir: dir,
+  }));
   if (targets.length === 0) {
     logger.info('No DevSet-generated virtual environments or configuration files found to clean.');
     return;
@@ -49,6 +29,12 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
   }
   console.log();
 
+  if (options.dryRun) {
+    logger.info('Preview only. Nothing removed.');
+    return;
+  }
+  if (!options.yes && !process.stdin.isTTY)
+    throw new Error('Use --yes or --dry-run for noninteractive cleanup');
   let confirmed = options.yes;
   if (!confirmed) {
     const answer = await inquirer.prompt([
@@ -69,11 +55,9 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
 
   for (const t of targets) {
     try {
-      const safePath = resolveWithinRoot(projectRoot, path.relative(projectRoot, t.path));
-      if (!safePath || isSymlink(safePath)) {
-        logger.warn(`Skipping unsafe or symlinked target: ${t.label}`);
-        continue;
-      }
+      const safePath = t.path;
+      if (!owned(projectRoot).some((item) => item.file === safePath))
+        throw new Error('Ownership changed');
       if (t.isDir) {
         fs.rmSync(safePath, { recursive: true, force: true });
       } else {
@@ -81,9 +65,10 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
       }
       logger.success(`Removed: ${t.label}`);
     } catch (err: any) {
+      process.exitCode = 1;
       logger.error(`Failed to remove ${t.path}: ${err.message}`);
     }
   }
 
-  logger.success('Cleanup completed.');
+  if (!process.exitCode) logger.success('Cleanup completed.');
 }

@@ -1,37 +1,9 @@
-# DevSet CLI — Security & Reliability Guidelines
+# Working with repositories
 
-Security and environment safety are non-negotiable foundations of DevSet CLI.
+Review source and configuration before running setup or services. Use analysis and dry-run to inspect the plan first. Installation can execute package lifecycle hooks, Python build backends and Java wrappers. Running services executes project code. Docker Compose can start containers and mount host files.
 
----
+The --ignore-scripts option applies to Node installation only. Yarn Plug'n'Play validation loads the project runtime in a child process after approval. Review that runtime before approving setup, including repeat runs. The runner accepts a restricted list of programs and validates configuration. Treat service definitions as executable project instructions.
 
-## 1. Zero External API / Zero AI Guarantee
+Environment reports list key names. Child processes can print sensitive values, especially with verbose logging. Review logs before sharing.
 
-- **No Remote Telemetry or API Calls**: The detection and planning process runs 100% locally.
-- **No Cloud Inference**: No dependencies on OpenAI, Anthropic, Gemini, or any LLM provider.
-- **Offline Capable**: Analysis works fully disconnected from the internet. Package installation only interacts with official package registries (e.g. npmjs, PyPI) as instructed by lockfiles.
-
----
-
-## 2. Safe Subprocess Execution
-
-- **Argument Array Execution**: DevSet never passes untrusted shell strings or performs string interpolation into shell commands (`execa(file, args[])`).
-- **No Unvetted Script Execution During Analysis**: DevSet never executes `preinstall`, `postinstall`, or arbitrary scripts declared in project files during analysis (`devset analyze`). During `devset setup`, the package manager runs dependency installation, which may execute install scripts unless `--ignore-scripts` is passed.
-- **Cross-Platform Path Resolution**: On Windows, `.cmd` and `.bat` wrappers (such as `npm.cmd` or `mvnw.cmd`) are resolved safely without invoking raw arbitrary command lines.
-- **No System Python Pollution**: `pip` installations only run inside a detected `.venv`/`venv` virtual environment and fail safely rather than falling back to system Python.
-
----
-
-## 3. Secret & Environment Protection
-
-- **No Secret Printing**: DevSet scans `.env` and `.env.example` solely to extract variable keys (`KEY=`). It never prints, logs, or transmits secret values.
-- **Non-Destructive Environment Creation**: Existing `.env` files are **never overwritten**.
-- **User Consent Required**: If `.env.example` exists and `.env` is absent, `.env` is created only with user confirmation.
-
----
-
-## 4. File System & Path Traversal Safeguards
-
-- **Symlink Protection**: The file scanner does not blindly follow circular symbolic links.
-- **Directory Traversal Defense**: All relative component paths are validated against `projectRoot` using `path.resolve` to prevent directory traversal attacks.
-- **Bounded Resource Limits**: Maximum scan depth (default 6 levels) and file count bounds (default 10,000 files) prevent resource exhaustion on large repositories.
-- **Non-Destructive Cleanup (`devset clean`)**: Only targeted, generated files (`devset.config.json` and `.venv` directories) can be cleaned, and only after explicit interactive user confirmation. Source code and dependencies are never touched.
+Use devset clean --dry-run to inspect ownership records. The normal cleanup prompt can be bypassed with --yes. Cleanup removes whole tracked .venv directories including changes inside them. Keep user files elsewhere. Edited service configurations are preserved.

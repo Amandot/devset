@@ -16,7 +16,7 @@ describe('FileScanner', () => {
     const result = scanDirectory(target);
 
     expect(result.totalFiles).toBeGreaterThan(0);
-    const fileNames = result.files.map(f => f.fileName);
+    const fileNames = result.files.map((f) => f.fileName);
     expect(fileNames).toContain('package.json');
     expect(fileNames).toContain('vite.config.ts');
     expect(fileNames).toContain('App.tsx');

@@ -9,11 +9,11 @@ describe('Analyzers Engine', () => {
     const analysis = await ProjectAnalyzer.analyze(root);
 
     expect(analysis.projectType).toBe('fullstack');
-    const subComponents = analysis.components.filter(c => c.path !== '.');
+    const subComponents = analysis.components.filter((c) => c.path !== '.');
     expect(subComponents.length).toBe(2);
 
-    const fe = analysis.components.find(c => c.type === 'frontend');
-    const be = analysis.components.find(c => c.type === 'backend');
+    const fe = analysis.components.find((c) => c.type === 'frontend');
+    const be = analysis.components.find((c) => c.type === 'backend');
 
     expect(fe).toBeDefined();
     expect(be).toBeDefined();

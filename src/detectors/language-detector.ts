@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { ScannedFile } from '../scanner/file-scanner.js';
 import type { DetectedTechnology, TechnologyEvidence, SupportedLanguage } from '../types/project.js';
 import { LANGUAGE_RULES } from './rules.js';
-import { readFileSafe, readJsonSafe } from '../utils/filesystem.js';
+import { readJsonSafe } from '../utils/filesystem.js';
 
 export class LanguageDetector {
   static detect(
@@ -10,8 +10,7 @@ export class LanguageDetector {
     files: ScannedFile[]
   ): { technologies: DetectedTechnology[]; primary?: SupportedLanguage } {
     const results: DetectedTechnology[] = [];
-    const fileNames = new Set(files.map(f => f.fileName));
-    const relativePaths = new Set(files.map(f => f.relativePath));
+    const fileNames = new Set(files.map((f) => f.fileName));
 
     // Read package.json if present
     const pkgPath = path.join(componentDir, 'package.json');
@@ -30,7 +29,7 @@ export class LanguageDetector {
         for (const fileRule of rule.fileRules) {
           if (fileRule.pathPattern.startsWith('**/')) {
             const extOrName = fileRule.pathPattern.replace('**/', '');
-            const count = files.filter(f =>
+            const count = files.filter((f) =>
               extOrName.startsWith('*.')
                 ? f.extension === extOrName.replace('*', '')
                 : f.fileName === extOrName
@@ -64,7 +63,7 @@ export class LanguageDetector {
         for (const depRule of rule.dependencyRules) {
           const field = depRule.packageJsonField || 'dependencies';
           const deps = pkgJson[field] || {};
-          const found = (depRule.packages || []).filter(p => deps[p]);
+          const found = (depRule.packages || []).filter((p) => deps[p]);
           if (found.length > 0) {
             score += depRule.weight;
             evidence.push({
@@ -102,6 +101,9 @@ export class LanguageDetector {
       else if (topName.includes('go')) primary = 'go';
       else if (topName.includes('php')) primary = 'php';
       else if (topName.includes('ruby')) primary = 'ruby';
+      else if (topName.includes('swift')) primary = 'swift';
+      else if (topName.includes('elixir')) primary = 'elixir';
+      else if (topName.includes('dart')) primary = 'dart';
       else if (topName.includes('c#')) primary = 'csharp';
     }
 

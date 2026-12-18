@@ -20,12 +20,14 @@ function setTheme(t) {
   document.querySelectorAll('.logo-img').forEach(image => {
     image.src = t === 'dark' ? 'white_logo.png' : 'logo.png';
   });
-  localStorage.setItem('devset-theme', t);
+  try { localStorage.setItem('devset-theme', t); } catch {}
   if (hasGSAP && !reducedMotion && themeToggle) {
     gsap.fromTo(themeToggle, { rotate: -40, scale: 0.88 }, { rotate: 0, scale: 1, duration: 0.35, ease: 'back.out(2)' });
   }
 }
-const savedTheme = localStorage.getItem('devset-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+let preference;
+try { preference = localStorage.getItem('devset-theme'); } catch {}
+const savedTheme = preference || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 setTheme(savedTheme);
 
 if (themeToggle) {
@@ -68,7 +70,7 @@ document.addEventListener('click', e => {
   }
   (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject())
     .then(() => toast('Copied: ' + b.dataset.copy))
-    .catch(() => toast('Press Ctrl+C to copy'));
+    .catch(() => window.prompt('Copy this command', b.dataset.copy));
 });
 
 /* ==================== HERO TERMINAL TYPING ==================== */
@@ -145,8 +147,8 @@ if (choresEl) {
 
 /* ==================== PIPELINE STAGES ==================== */
 const stages = [
-  ['Scan', 'Crawls your folders safely.', ['Skips node_modules, .venv, .git, dist and binaries', 'Stops at depth 6 or 10,000 files', 'Never follows symlinks', 'Finds nested apps like frontend/ and backend/ and monorepo files (turbo.json, pnpm-workspace.yaml)'], 'src/scanner/'],
-  ['Detect', 'Scores clues to find languages, frameworks, package managers, databases, Docker and .env files.', ['Files, dependencies and code imports each add points', 'Confirmed above the threshold, possible above the minimum', 'Multiple lockfiles raise a conflict warning'], 'src/detectors/'],
+  ['Scan', 'Crawls your folders safely.', ['Skips node_modules, .venv, .git, dist and binaries', 'Defaults to depth 32 and 50,000 files', 'Never follows symlinks', 'Finds nested apps like frontend/ and backend/ and monorepo files (turbo.json, pnpm-workspace.yaml)'], 'src/scanner/'],
+  ['Detect', 'Scores clues to find languages, frameworks, package managers, databases, Docker and .env files.', ['Files, dependencies and code imports each add points', 'Confirmed above the threshold, possible above the minimum', 'Conflicting Node lockfiles stop setup'], 'src/detectors/'],
   ['Analyze', 'Decides what kind of project this is.', ['Frontend, backend, fullstack, monorepo, library or microservice', 'Checks whether .venv and dependencies already exist', 'Works out how each service starts (npm run dev, manage.py runserver, uvicorn)'], 'src/analyzers/'],
   ['Plan', 'Builds an ordered list of steps from what is actually missing.', ['Check runtimes (Node, Python, Java)', 'Copy .env.example to .env only if .env is missing', 'Create .venv only if absent, install only if needed', 'If nothing is missing the plan is empty: "already configured"'], 'src/core/plan-generator.ts'],
   ['Confirm', 'Shows you the plan and asks before changing anything.', ['Press Y to continue, or use --yes to skip the prompt', '--dry-run prints the steps and changes nothing'], 'src/cli/commands/setup.ts'],
@@ -190,33 +192,6 @@ if (pipeEl) {
 }
 
 /* ==================== SIMULATOR ==================== */
-const P = {
-  full: {
-    name: 'fullstack-app',
-    type: 'FULLSTACK',
-    example: true,
-    comps: [
-      { n: 'frontend', lang: 'TypeScript', fw: 'Vite', pm: 'npm', rt: 'Node.js', cmd: 'npm install' },
-      { n: 'backend', lang: 'Python', fw: 'Django', pm: 'pip', rt: 'Python', py: 1, cmd: 'python -m pip install -r requirements.txt' }
-    ],
-    svc: ['[FRONTEND] npm run dev → http://localhost:5173', '[BACKEND] python manage.py runserver → http://localhost:8000']
-  },
-  next: {
-    name: 'shop-web',
-    type: 'FRONTEND',
-    example: true,
-    comps: [{ n: 'shop-web', lang: 'TypeScript', fw: 'Next.js', pm: 'pnpm', rt: 'Node.js', cmd: 'pnpm install --frozen-lockfile' }],
-    svc: ['[SHOP-WEB] npm run dev → http://localhost:3000']
-  },
-  dj: {
-    name: 'api',
-    type: 'BACKEND',
-    example: true,
-    comps: [{ n: 'api', lang: 'Python', fw: 'Django', pm: 'pip', rt: 'Python', py: 1, cmd: 'python -m pip install -r requirements.txt' }],
-    svc: ['[API] python manage.py runserver → http://localhost:8000']
-  }
-};
-
 const out = $('#out');
 let busy = false, token = 0, awaitingConfirm = false;
 const print = h => {
@@ -224,21 +199,6 @@ const print = h => {
   out.innerHTML += h + '\n';
   out.scrollTop = out.scrollHeight;
 };
-
-function buildPlan(p, s) {
-  const st = [];
-  [...new Set(p.comps.map(c => c.rt))].forEach(r => st.push({ t: `Verify ${r} runtime installation`, k: 'rt' }));
-  const act = [];
-  if (p.example && !s.env) act.push({ t: 'Create .env configuration (copy from .env.example)' });
-  p.comps.forEach(c => {
-    if (c.py && !s.venv) act.push({ t: `Create Python virtual environment (.venv) for ${c.n}`, c: 'python -m venv .venv', d: c.n });
-  });
-  p.comps.forEach(c => {
-    if (!s.deps) act.push({ t: `Install ${c.n} dependencies (${c.pm})`, c: c.cmd, d: c.n });
-  });
-  if (!act.length) return [];
-  return [...st, ...act, { t: 'Validate environment and dependency setup' }];
-}
 
 function showAsk() {
   const ask = $('#ask');
@@ -304,7 +264,7 @@ async function exec(my) {
     await sleep(plan[i].c ? 800 : 400);
     print(`<span class="g">✔</span> [Step ${i + 1}/${plan.length}] ${plan[i].t}${window._dry ? ' <span class="y">[dry-run]</span>' : ''}`);
   }
-  print(window._dry ? '\n<span class="g">Dry run finished. No files were changed.</span>' : '\n<span class="g">SETUP COMPLETE: your development environment is ready!</span>');
+  print(window._dry ? '\n<span class="g">Dry run finished. No files were changed.</span>' : '\n<span class="g">Setup checks passed. Start services to confirm readiness.</span>');
   if (!window._dry) {
     print('\nConfigured services:');
     window._p.svc.forEach(x => print('  • ' + x));
@@ -451,7 +411,7 @@ if (lockBox) {
     } else {
       h = `<h3>Install command</h3><div class="cmd"><code>${f[0][2]}</code><button class="btn" data-copy="${f[0][2]}">Copy</button></div><p>Chosen because <b>${f[0][0]}</b> is present.</p>`;
       if (f.length > 1) {
-        h += `<p class="res"><span class="badge" style="background:var(--bad);color:#fff">Conflict</span> ${f.map(x => x[1]).join(' and ')} lockfiles found together. Keep one package manager and delete the other lockfile.</p>`;
+        h = `<p class="res"><span class="badge" style="background:var(--bad);color:#fff">Conflict</span> ${f.map(x => x[1]).join(' and ')} lockfiles found together. Setup stops until you resolve the conflict.</p>`;
       }
     }
 
@@ -470,8 +430,8 @@ const cm = [
   ['analyze', 'Scan and report languages, frameworks and manifests. Installs nothing.', 'devset analyze', ['devset analyze ./my-app', 'devset analyze --json']],
   ['setup', 'Run the setup directly.', 'devset setup', ['devset setup --dry-run', 'devset setup --yes']],
   ['doctor', 'Check Node, Python, package managers, Java, Docker and Git on your machine.', 'devset doctor', ['devset doctor --json']],
-  ['run', 'Start all services together with colored logs. Ctrl+C stops everything.', 'devset run', ['npm run dev:all']],
-  ['clean', 'Remove the .venv folders and devset.config.json that DevSet made, after you confirm.', 'devset clean', ['devset clean --yes']]
+  ['run', 'Start all services together with colored logs. Ctrl+C stops everything.', 'devset run', ['devset run --dry-run']],
+  ['clean', 'Preview tracked environments and unchanged generated config with --dry-run before removal.', 'devset clean', ['devset clean --dry-run']]
 ];
 
 const tabsEl = $('#tabs');
@@ -512,10 +472,12 @@ const optsEl = $('#opts');
 if (optsEl) {
   optsEl.innerHTML = [
     ['--dry-run', 'Preview the plan. Nothing changes.'],
-    ['--ignore-scripts', 'Do not run dependency install scripts.'],
+    ['--ignore-scripts', 'Skip install scripts for Node packages.'],
+    ['--docker', 'Start detected Compose services during setup.'],
+    ['--filter', 'Choose an independent component or service.'],
     ['--verbose', 'Show live output from every command.'],
     ['-y, --yes', 'Skip the confirmation question.'],
-    ['--json', 'Print raw JSON (analyze, doctor).']
+    ['--json', 'Print raw JSON for analyze, doctor or setup.']
   ]
     .map(o => `<div><code>${o[0]}</code><p>${o[1]}</p></div>`)
     .join('');
@@ -524,12 +486,12 @@ if (optsEl) {
 const safetyEl = $('#safety');
 if (safetyEl) {
   safetyEl.innerHTML = [
-    ['Works offline', 'Analysis uses no AI and no network calls. Only package installs talk to npm or PyPI.'],
-    ['Secrets stay hidden', 'DevSet reads only the names in .env files, never the values. It never overwrites an existing .env.'],
-    ['No shell tricks', 'Commands run as argument lists, so file contents cannot inject commands. Analysis never runs scripts; setup runs the package manager, which may run install scripts unless --ignore-scripts is used.'],
+    ['Works offline', 'Analysis uses no AI and no network calls. Setup and service commands can access the network.'],
+    ['Environment reports', 'Reports show missing key names. Existing .env files are preserved.'],
+    ['Review project code', 'Installation can execute project code. Use --ignore-scripts for Node package installations.'],
     ['Safe scanning', 'Depth and file limits, no symlink following, and path checks against the project root.'],
     ['Isolated Python', 'Packages go into .venv, not your system Python. An existing .venv or venv is reused.'],
-    ['You stay in control', 'Nothing changes until you confirm. Clean only removes files DevSet made.']
+    ['You stay in control', 'Preview setup and cleanup with --dry-run. Review the list before confirming removal.']
   ]
     .map(s => `<div><b>${s[0]}</b>${s[1]}</div>`)
     .join('');
@@ -583,6 +545,7 @@ if (hasGSAP && !reducedMotion) {
 
   let isOpen = false;
   let isSending = false;
+  let pendingRequest;
   let chatHistory = [];
 
   const defaultWelcomeHTML = `
@@ -604,7 +567,7 @@ if (hasGSAP && !reducedMotion) {
   try {
     const saved = sessionStorage.getItem(STORAGE_KEY);
     if (saved) {
-      chatHistory = JSON.parse(saved) || [];
+      chatHistory = JSON.parse(saved).slice(-50);
     }
   } catch (err) {
     chatHistory = [];
@@ -612,6 +575,7 @@ if (hasGSAP && !reducedMotion) {
 
   function saveHistory() {
     try {
+      chatHistory = chatHistory.slice(-50);
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(chatHistory));
     } catch {}
   }
@@ -757,6 +721,9 @@ if (hasGSAP && !reducedMotion) {
     }
     lastRequestAt = now;
 
+    const controller = new AbortController();
+    pendingRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 20000);
     isSending = true;
     input.value = '';
     input.style.height = 'auto';
@@ -775,6 +742,7 @@ if (hasGSAP && !reducedMotion) {
 
     try {
       const response = await fetch(CHATBOT_WEBHOOK, {
+        signal: controller.signal,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -787,6 +755,7 @@ if (hasGSAP && !reducedMotion) {
       }
 
       const data = await response.json();
+      if (pendingRequest !== controller) return;
       const botReply = (data && data.reply) ? data.reply : (typeof data === 'string' ? data : 'I received your request, but no reply text was returned.');
 
       removeTypingIndicator();
@@ -800,6 +769,7 @@ if (hasGSAP && !reducedMotion) {
       saveHistory();
       renderMessages();
     } catch (err) {
+      if (pendingRequest !== controller) return;
       console.error('Chatbot error:', err);
       removeTypingIndicator();
 
@@ -813,6 +783,8 @@ if (hasGSAP && !reducedMotion) {
       saveHistory();
       renderMessages();
     } finally {
+      clearTimeout(timeout);
+      pendingRequest = undefined;
       isSending = false;
       sendBtn.disabled = false;
       if (isOpen) {
@@ -873,7 +845,10 @@ if (hasGSAP && !reducedMotion) {
 
   clearBtn.addEventListener('click', () => {
     chatHistory = [];
-    sessionStorage.removeItem(STORAGE_KEY);
+    pendingRequest?.abort();
+    pendingRequest = undefined;
+    removeTypingIndicator();
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch {}
     renderMessages();
     toast('Chat history cleared');
   });

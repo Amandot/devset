@@ -9,7 +9,7 @@ export default defineConfig({
   target: 'node18',
   dts: true,
   clean: true,
-  sourcemap: true,
+  sourcemap: false,
   splitting: false,
   banner: {
     js: '',

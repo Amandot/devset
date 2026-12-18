@@ -18,12 +18,13 @@ export class DependencyAnalyzer {
     relativeDir: string
   ): AnalyzedDependencies {
     const pkgPath = path.join(componentDir, 'package.json');
-    const pkg = readJsonSafe<{
-      scripts?: Record<string, string>;
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-      engines?: Record<string, string>;
-    }>(pkgPath) || {};
+    const pkg =
+      readJsonSafe<{
+        scripts?: Record<string, string>;
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        engines?: Record<string, string>;
+      }>(pkgPath) || {};
 
     const scripts = pkg.scripts || {};
     const dependencies = pkg.dependencies || {};
@@ -37,22 +38,29 @@ export class DependencyAnalyzer {
     else if (scripts['start']) devScriptKey = 'start';
     else if (scripts['serve']) devScriptKey = 'serve';
 
-    if (devScriptKey) {
+    const keys = devScriptKey
+      ? [devScriptKey]
+      : Object.keys(scripts).filter(
+          (k) => /^dev:[a-z0-9_-]+$/i.test(k) && k !== 'dev:all' && scripts[k]
+        );
+    for (const devScriptKey of keys) {
       const scriptVal = scripts[devScriptKey];
       let port: number | undefined;
 
       // Extract port if specified in script (e.g. -p 3000 or --port 5173 or PORT=3000)
-      const portMatch = scriptVal.match(/(?:--port|-p|PORT=)\s*(\d{4,5})/);
+      const portMatch = scriptVal.match(/(?:--port=?|-p|PORT=)\s*(\d{1,5})/);
       if (portMatch) {
         port = parseInt(portMatch[1], 10);
-      } else if (devDependencies['vite'] || dependencies['vite']) {
+      } else if (keys.length === 1 && (devDependencies['vite'] || dependencies['vite'])) {
         port = 5173;
-      } else if (dependencies['next'] || devDependencies['next']) {
+      } else if (keys.length === 1 && (dependencies['next'] || devDependencies['next'])) {
         port = 3000;
       }
 
       runServices.push({
-        name: componentName,
+        name: devScriptKey.startsWith('dev:')
+          ? componentName + '-' + devScriptKey.slice(4)
+          : componentName,
         command: 'npm',
         args: ['run', devScriptKey],
         directory: relativeDir,
@@ -75,7 +83,7 @@ export class DependencyAnalyzer {
     relativeDir: string,
     files: ScannedFile[]
   ): ComponentService[] {
-    const fileNames = new Set(files.map(f => f.fileName));
+    const fileNames = new Set(files.map((f) => f.fileName));
     const runServices: ComponentService[] = [];
 
     // Check for manage.py (Django)
@@ -93,18 +101,55 @@ export class DependencyAnalyzer {
 
     // Check for FastAPI / Uvicorn
     const reqPath = path.join(componentDir, 'requirements.txt');
-    const reqContent = readFileSafe(reqPath) || '';
+    const reqContent = [
+      reqPath,
+      path.join(componentDir, 'pyproject.toml'),
+      path.join(componentDir, 'Pipfile'),
+    ]
+      .map((p) => readFileSafe(p) || '')
+      .join('\n');
 
-    const hasFastApi = reqContent.toLowerCase().includes('fastapi') ||
-      files.some(f => f.fileName === 'main.py' || f.fileName === 'app.py');
-
+    // Discover modules even when the ASGI application has a nonstandard name.
+    const candidates = files.filter(
+      (f) => f.extension === '.py' && !/(^|\/)(tests?|migrations)\//.test(f.relativePath)
+    );
+    for (const f of candidates.slice(0, 100)) {
+      const assignment = readFileSafe(f.absolutePath, 64000)?.match(
+        /^(\w+)\s*(?::[^=\n]+)?=\s*(?:fastapi\.)?FastAPI\s*\(/m
+      );
+      if (!assignment) continue;
+      const module = path
+        .relative(componentDir, f.absolutePath)
+        .replace(/\.py$/, '')
+        .split(path.sep)
+        .join('.');
+      runServices.push({
+        name: componentName,
+        command: 'python',
+        args: ['-m', 'uvicorn', module + ':' + assignment[1], '--reload'],
+        directory: relativeDir,
+        port: 8000,
+        framework: 'FastAPI',
+      });
+      return runServices;
+    }
     if (reqContent.toLowerCase().includes('fastapi')) {
-      const entryFile = fileNames.has('main.py') ? 'main:app' : (fileNames.has('app.py') ? 'app:app' : undefined);
-      if (entryFile) {
+      const file =
+        candidates.find((f) => f.fileName === 'main.py') ||
+        candidates.find((f) => f.fileName === 'app.py');
+      if (file) {
+        const folder = path.relative(componentDir, path.dirname(file.absolutePath)) || '.';
         runServices.push({
           name: componentName,
           command: 'python',
-          args: ['-m', 'uvicorn', entryFile, '--reload', '--port', '8000'],
+          args: [
+            '-m',
+            'uvicorn',
+            path.basename(file.fileName, '.py') + ':app',
+            '--app-dir',
+            folder,
+            '--reload',
+          ],
           directory: relativeDir,
           port: 8000,
           framework: 'FastAPI',
@@ -114,13 +159,16 @@ export class DependencyAnalyzer {
     }
 
     // Check for Streamlit
-    if (reqContent.toLowerCase().includes('streamlit') || files.some(f => f.fileName.includes('streamlit'))) {
-      const entryFile = files.find(f => f.fileName === 'app.py' || f.fileName === 'main.py');
+    if (
+      reqContent.toLowerCase().includes('streamlit') ||
+      files.some((f) => f.fileName.includes('streamlit'))
+    ) {
+      const entryFile = files.find((f) => f.fileName === 'app.py' || f.fileName === 'main.py');
       if (entryFile) {
         runServices.push({
           name: componentName,
-          command: 'streamlit',
-          args: ['run', entryFile.fileName],
+          command: 'python',
+          args: ['-m', 'streamlit', 'run', path.relative(componentDir, entryFile.absolutePath)],
           directory: relativeDir,
           port: 8501,
           framework: 'Streamlit',
@@ -131,12 +179,22 @@ export class DependencyAnalyzer {
 
     // Check for Flask
     if (reqContent.toLowerCase().includes('flask')) {
-      const entryFile = fileNames.has('app.py') ? 'app.py' : (fileNames.has('main.py') ? 'main.py' : undefined);
+      const entryFile = fileNames.has('app.py')
+        ? 'app.py'
+        : fileNames.has('main.py')
+          ? 'main.py'
+          : undefined;
       if (entryFile) {
         runServices.push({
           name: componentName,
           command: 'python',
-          args: [entryFile],
+          args: [
+            '-m',
+            'flask',
+            '--app',
+            path.relative(componentDir, files.find((f) => f.fileName === entryFile)!.absolutePath),
+            'run',
+          ],
           directory: relativeDir,
           port: 5000,
           framework: 'Flask',

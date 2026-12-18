@@ -26,7 +26,7 @@ describe('ServiceRunner.addScriptToPackageJson', () => {
 
     expect(ServiceRunner.addScriptToPackageJson(tmpDir)).toBe(true);
     const updated = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-    expect(updated.scripts['dev:all']).toBe('npx devset run');
+    expect(updated.scripts['dev:all']).toMatch(/^npx devset@[\d.]+ run$/);
     expect(ServiceRunner.hasDevAllScript(tmpDir)).toBe(true);
   });
 
@@ -34,7 +34,11 @@ describe('ServiceRunner.addScriptToPackageJson', () => {
     const pkgPath = path.join(tmpDir, 'package.json');
     fs.writeFileSync(
       pkgPath,
-      JSON.stringify({ name: 'demo', scripts: { 'dev:all': 'concurrently "npm run a" "npm run b"' } }, null, 2)
+      JSON.stringify(
+        { name: 'demo', scripts: { 'dev:all': 'concurrently "npm run a" "npm run b"' } },
+        null,
+        2
+      )
     );
 
     expect(ServiceRunner.addScriptToPackageJson(tmpDir)).toBe(true);

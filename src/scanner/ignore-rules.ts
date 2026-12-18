@@ -35,8 +35,8 @@ export const DEFAULT_IGNORE_DIRECTORIES = [
 ];
 
 export const DEFAULT_IGNORE_PATTERNS = [
-  ...DEFAULT_IGNORE_DIRECTORIES.map(dir => `**/${dir}/**`),
-  ...DEFAULT_IGNORE_DIRECTORIES.map(dir => `**/${dir}`),
+  ...DEFAULT_IGNORE_DIRECTORIES.map((dir) => `**/${dir}/**`),
+  ...DEFAULT_IGNORE_DIRECTORIES.map((dir) => `**/${dir}`),
   '**/*.min.js',
   '**/*.min.css',
   '**/*.map',
@@ -66,5 +66,5 @@ export const DEFAULT_IGNORE_PATTERNS = [
 export function isIgnoredPath(relativePath: string): boolean {
   const normalized = relativePath.replace(/\\/g, '/');
   const segments = normalized.split('/');
-  return segments.some(seg => DEFAULT_IGNORE_DIRECTORIES.includes(seg));
+  return segments.some((seg) => DEFAULT_IGNORE_DIRECTORIES.includes(seg));
 }

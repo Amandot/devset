@@ -51,7 +51,7 @@ describe('ProcessManager', () => {
 
       const deadline = Date.now() + 5000;
       while (childPid === undefined && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 50));
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
       console.log = origLog;
@@ -62,7 +62,7 @@ describe('ProcessManager', () => {
       await manager.shutdown();
       await runPromise;
 
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 100));
       expect(isProcessAlive(childPid!)).toBe(false);
     } finally {
       console.log = origLog;

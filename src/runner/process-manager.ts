@@ -1,4 +1,6 @@
-import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { get } from 'node:http';
+import { listening } from '../validators/connectivity.js';
 import { execa, type ResultPromise } from 'execa';
 import chalk from 'chalk';
 import type { ComponentService } from '../types/project.js';
@@ -16,23 +18,16 @@ export interface RunningService {
   status: 'starting' | 'running' | 'stopped' | 'failed';
 }
 
-const SERVICE_COLORS = [
-  chalk.cyan,
-  chalk.magenta,
-  chalk.yellow,
-  chalk.green,
-  chalk.blue,
-  chalk.red,
-];
+const SERVICE_COLORS = [chalk.cyan, chalk.magenta, chalk.yellow, chalk.green, chalk.blue, chalk.red];
 
 export async function killProcessTree(pid: number): Promise<void> {
   if (process.platform === 'win32') {
-    await execa('taskkill', ['/pid', String(pid), '/T', '/F'], { reject: false });
+    await execa('taskkill', ['/pid', String(pid), '/T', '/F']);
     return;
   }
 
   try {
-    process.kill(pid, 'SIGKILL');
+    process.kill(-pid, 'SIGKILL');
   } catch {
     // Process may already be dead
   }
@@ -40,9 +35,10 @@ export async function killProcessTree(pid: number): Promise<void> {
 
 export class ProcessManager {
   private services: RunningService[] = [];
+  interrupted = false;
   private isShuttingDown = false;
   private shutdownPromise?: Promise<void>;
-  private resolveRun?: () => void;
+
   private signalHandler?: () => void;
 
   constructor(services: ComponentService[]) {
@@ -62,16 +58,89 @@ export class ProcessManager {
 
     logger.banner('DEVSET - MULTI-SERVICE RUNNER', 'Press Ctrl+C to stop all services');
 
-    this.registerSignalHandlers();
-
-    for (const item of this.services) {
-      this.startService(item, projectRoot);
+    const ports = new Set<number>();
+    for (const { service } of this.services) {
+      if (!service.port) continue;
+      if (ports.has(service.port) || (await listening(service.port)))
+        throw new Error(
+          'Port ' + service.port + ' is already assigned or in use. Check ' + service.name
+        );
+      ports.add(service.port);
     }
+    // Validate the entire service graph before launching anything.
+    const services = new Map(this.services.map((item) => [item.service.name, item]));
+    if (services.size !== this.services.length) throw new Error('Duplicate service name');
+    const groups: RunningService[][] = [];
+    const pending = new Set(this.services);
+    while (pending.size) {
+      const ready = [...pending].filter((item) =>
+        (item.service.dependsOn || []).every((name) => {
+          const parent = services.get(name);
+          if (!parent) throw new Error('Missing service ' + name);
+          return !pending.has(parent);
+        })
+      );
+      if (!ready.length) throw new Error('Circular service dependency');
+      groups.push(ready);
+      for (const item of ready) pending.delete(item);
+    }
+    this.registerSignalHandlers();
+    const jobs: Promise<void>[] = [];
+    try {
+      for (const group of groups) {
+        if (this.isShuttingDown) break;
+        for (const item of group) jobs.push(this.supervise(item, projectRoot));
+        await Promise.all(
+          group.map(async (item) => {
+            const svc = item.service;
+            const required = this.services.some((s) => s.service.dependsOn?.includes(svc.name));
+            if (!svc.port || (!required && !svc.startupTimeoutMs && !svc.healthPath)) return;
+            const deadline = Date.now() + (svc.startupTimeoutMs || 30000);
+            while (!this.isShuttingDown) {
+              if (svc.healthPath ? await healthy(svc.port, svc.healthPath) : await listening(svc.port)) {
+                logger.info(svc.name + ' is listening on ' + svc.port);
+                return;
+              }
+              if (Date.now() >= deadline || item.status === 'stopped')
+                throw new Error(svc.name + ' failed readiness on port ' + svc.port);
+              await new Promise((resolve) => setTimeout(resolve, 150));
+            }
+          })
+        );
+      }
+      await Promise.all(jobs);
+      if (this.shutdownPromise) await this.shutdownPromise;
+      const failures = this.services.filter((item) => item.status === 'failed');
+      if (failures.length) throw new Error('Service failed: ' + failures.map((s) => s.name).join(', '));
+    } catch (error) {
+      await this.shutdown();
+      throw error;
+    } finally {
+      this.cleanupSignalHandlers();
+    }
+  }
 
-    // Keep running until shutdown completes
-    await new Promise<void>(resolve => {
-      this.resolveRun = resolve;
-    });
+  private async supervise(item: RunningService, root: string) {
+    const retries = item.service.restartLimit || 0;
+    for (let attempt = 0; attempt <= retries && !this.isShuttingDown; attempt++) {
+      item.status = 'starting';
+      item.subprocess = undefined;
+      this.startService(item, root);
+      const child = item.subprocess as ResultPromise | undefined;
+      const result = await child?.catch(() => undefined);
+      if (this.isShuttingDown) return;
+      if (result?.exitCode === 0) {
+        item.status = 'stopped';
+        return;
+      }
+      item.status = 'failed';
+      logger.error(item.name + ' failed' + (result?.shortMessage ? ' ' + result.shortMessage : ''));
+      if (attempt === retries) {
+        await this.shutdown();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
   }
 
   private startService(item: RunningService, projectRoot: string): void {
@@ -79,7 +148,9 @@ export class ProcessManager {
     const prefix = item.color(`[${item.name}] `);
     const workingDir = resolveWithinRoot(projectRoot, svc.directory);
     if (!workingDir) {
-      console.error(prefix + chalk.red(`Refusing to start service outside project root: ${svc.directory}`));
+      console.error(
+        prefix + chalk.red(`Refusing to start service outside project root: ${svc.directory}`)
+      );
       item.status = 'failed';
       return;
     }
@@ -108,48 +179,29 @@ export class ProcessManager {
         cwd: workingDir,
         env: { ...process.env, ...svc.env, FORCE_COLOR: '1' },
         reject: false,
+        buffer: false,
+        detached: process.platform !== 'win32',
         shell: useShell,
       });
 
       item.subprocess = subprocess;
-      item.status = 'running';
-
-      const handleOutput = (chunk: Buffer) => {
-        const lines = chunk.toString().split('\n');
-        for (const line of lines) {
-          if (!line.trim()) continue;
-
-          // Detect URLs
-          const urlMatch = line.match(/(https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5})/i);
-          if (urlMatch && !item.detectedUrl) {
-            item.detectedUrl = urlMatch[1];
-            console.log(prefix + chalk.bold.green(`🚀 Ready at: ${item.detectedUrl}`));
-          }
-
-          console.log(prefix + line);
-        }
-      };
-
-      if (subprocess.stdout) subprocess.stdout.on('data', handleOutput);
-      if (subprocess.stderr) subprocess.stderr.on('data', handleOutput);
-
-      subprocess.then(res => {
-        if (!this.isShuttingDown) {
-          if (res.exitCode !== 0) {
-            console.log(prefix + chalk.red(`Process exited with code ${res.exitCode}`));
-            item.status = 'failed';
-          } else {
-            console.log(prefix + chalk.gray(`Process terminated cleanly`));
-            item.status = 'stopped';
-          }
-        }
-      }).catch(err => {
-        if (!this.isShuttingDown) {
-          console.error(prefix + chalk.red(`Process error: ${err.message}`));
-          item.status = 'failed';
-        }
+      subprocess.once('spawn', () => {
+        item.status = 'running';
       });
-    } catch (err: any) {
+
+      for (const input of [subprocess.stdout, subprocess.stderr]) {
+        if (!input) continue;
+        createInterface({ input, crlfDelay: Infinity }).on('line', (line) => {
+          const url = line.match(/https?:\/\/(?:[\w.-]+|\[::1\]):\d{1,5}/i)?.[0];
+          if (url && !item.detectedUrl) {
+            item.detectedUrl = url;
+            console.log(prefix + chalk.green('Reported URL ' + url));
+          }
+          console.log(prefix + line);
+        });
+      }
+    } catch (cause) {
+      const err = cause instanceof Error ? cause : new Error(String(cause));
       console.error(prefix + chalk.red(`Failed to spawn: ${err.message}`));
       item.status = 'failed';
     }
@@ -165,35 +217,38 @@ export class ProcessManager {
 
     this.shutdownPromise = (async () => {
       const activeServices = this.services.filter(
-        item =>
-          item.subprocess &&
-          item.subprocess.pid &&
-          item.status !== 'stopped' &&
-          item.status !== 'failed'
+        (item) =>
+          item.subprocess && item.subprocess.pid && item.status !== 'stopped' && item.status !== 'failed'
       );
 
       if (process.platform === 'win32') {
-        await Promise.allSettled(
-          activeServices.map(item => killProcessTree(item.subprocess!.pid!))
+        const results = await Promise.allSettled(
+          activeServices.map((item) => killProcessTree(item.subprocess!.pid!))
         );
+        results.forEach((result, i) => {
+          if (result.status === 'rejected') {
+            activeServices[i].subprocess?.kill();
+            logger.error('Process tree shutdown failed: ' + result.reason);
+          }
+        });
       } else {
         for (const item of activeServices) {
           try {
-            item.subprocess!.kill('SIGTERM');
+            process.kill(-item.subprocess!.pid!, 'SIGTERM');
           } catch {
             // Process may already be dead
           }
         }
 
         // Wait up to 1500ms for services to exit cleanly before force-killing
-        const waitAll = Promise.allSettled(activeServices.map(item => item.subprocess!));
-        const timeout = new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 1500));
-        const result = await Promise.race([waitAll, timeout]);
+        const waitAll = Promise.allSettled(activeServices.map((item) => item.subprocess!));
+        const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1500));
+        await Promise.race([waitAll, timeout]);
 
-        if (result === 'timeout') {
+        {
           for (const item of activeServices) {
             try {
-              item.subprocess!.kill('SIGKILL');
+              await killProcessTree(item.subprocess!.pid!);
             } catch {
               // Process may already be dead
             }
@@ -206,7 +261,6 @@ export class ProcessManager {
       }
 
       this.cleanupSignalHandlers();
-      this.resolveRun?.();
     })();
 
     return this.shutdownPromise;
@@ -214,13 +268,9 @@ export class ProcessManager {
 
   private registerSignalHandlers(): void {
     const handleExit = () => {
-      if (this.isShuttingDown) {
-        // Second Ctrl+C forces immediate exit
-        process.exit(1);
-      }
-      void this.shutdown().finally(() => {
-        process.exit(0);
-      });
+      if (this.isShuttingDown) return;
+      this.interrupted = true;
+      void this.shutdown();
     };
 
     this.signalHandler = handleExit;
@@ -235,4 +285,18 @@ export class ProcessManager {
       this.signalHandler = undefined;
     }
   }
+}
+
+export function healthy(port: number, path: string) {
+  return new Promise<boolean>((resolve) => {
+    const req = get({ host: '127.0.0.1', port, path, agent: false }, (response) => {
+      resolve((response.statusCode || 0) >= 200 && (response.statusCode || 0) < 300);
+      response.destroy();
+    });
+    const timer = setTimeout(() => {
+      req.destroy();
+      resolve(false);
+    }, 750);
+    req.on('error', () => resolve(false)).on('close', () => clearTimeout(timer));
+  });
 }

@@ -16,7 +16,7 @@ describe('Detectors Engine', () => {
     expect(lang.primary).toBe('typescript');
 
     const fw = FrameworkDetector.detect(dir, scan.files);
-    const fwNames = fw.technologies.map(t => t.name);
+    const fwNames = fw.technologies.map((t) => t.name);
     expect(fwNames).toContain('React');
     expect(fwNames).toContain('Vite');
 
@@ -32,13 +32,13 @@ describe('Detectors Engine', () => {
     expect(lang.primary).toBe('python');
 
     const fw = FrameworkDetector.detect(dir, scan.files);
-    expect(fw.technologies.some(t => t.name === 'Django')).toBe(true);
+    expect(fw.technologies.some((t) => t.name === 'Django')).toBe(true);
 
     const pm = PackageManagerDetector.detect(dir, scan.files);
     expect(pm.primary).toBe('pip');
 
     const db = DatabaseDetector.detect(dir, scan.files);
-    expect(db.technologies.some(t => t.name === 'PostgreSQL')).toBe(true);
+    expect(db.technologies.some((t) => t.name === 'PostgreSQL')).toBe(true);
   });
 
   it('should detect Next.js in nextjs example', () => {
@@ -46,7 +46,7 @@ describe('Detectors Engine', () => {
     const scan = scanDirectory(dir);
 
     const fw = FrameworkDetector.detect(dir, scan.files);
-    expect(fw.technologies.some(t => t.name === 'Next.js')).toBe(true);
+    expect(fw.technologies.some((t) => t.name === 'Next.js')).toBe(true);
   });
 
   it('should identify missing environment variables without logging secrets', () => {
@@ -63,9 +63,30 @@ describe('Detectors Engine', () => {
   it('should detect lockfile conflict when multiple lockfiles exist', () => {
     // Simulated scanned files with package-lock.json AND yarn.lock
     const fakeFiles = [
-      { relativePath: 'package.json', absolutePath: '/fake/package.json', fileName: 'package.json', extension: '.json', directory: '.', sizeBytes: 100 },
-      { relativePath: 'package-lock.json', absolutePath: '/fake/package-lock.json', fileName: 'package-lock.json', extension: '.json', directory: '.', sizeBytes: 500 },
-      { relativePath: 'yarn.lock', absolutePath: '/fake/yarn.lock', fileName: 'yarn.lock', extension: '.lock', directory: '.', sizeBytes: 500 },
+      {
+        relativePath: 'package.json',
+        absolutePath: '/fake/package.json',
+        fileName: 'package.json',
+        extension: '.json',
+        directory: '.',
+        sizeBytes: 100,
+      },
+      {
+        relativePath: 'package-lock.json',
+        absolutePath: '/fake/package-lock.json',
+        fileName: 'package-lock.json',
+        extension: '.json',
+        directory: '.',
+        sizeBytes: 500,
+      },
+      {
+        relativePath: 'yarn.lock',
+        absolutePath: '/fake/yarn.lock',
+        fileName: 'yarn.lock',
+        extension: '.lock',
+        directory: '.',
+        sizeBytes: 500,
+      },
     ];
 
     const pm = PackageManagerDetector.detect('/fake', fakeFiles as any);

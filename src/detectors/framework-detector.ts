@@ -10,7 +10,7 @@ export class FrameworkDetector {
     files: ScannedFile[]
   ): { technologies: DetectedTechnology[]; primary?: string } {
     const results: DetectedTechnology[] = [];
-    const fileNames = new Set(files.map(f => f.fileName));
+    const fileNames = new Set(files.map((f) => f.fileName));
 
     // Cache content of key manifests for regex checks
     const reqPath = path.join(componentDir, 'requirements.txt');
@@ -32,10 +32,10 @@ export class FrameworkDetector {
     };
 
     // Also inspect python source files for imports if needed
-    const pyFiles = files.filter(f => f.extension === '.py');
+    const pyFiles = files.filter((f) => f.extension === '.py');
     let pySampleContent = '';
-    for (const pyf of pyFiles.slice(0, 5)) {
-      const c = readFileSafe(pyf.absolutePath, 10000);
+    for (const pyf of pyFiles.slice(0, 100)) {
+      const c = readFileSafe(pyf.absolutePath, 64000);
       if (c) pySampleContent += '\n' + c;
     }
 
@@ -48,7 +48,7 @@ export class FrameworkDetector {
         for (const fileRule of rule.fileRules) {
           if (fileRule.pathPattern.startsWith('**/')) {
             const extOrName = fileRule.pathPattern.replace('**/', '');
-            const matchCount = files.filter(f =>
+            const matchCount = files.filter((f) =>
               extOrName.startsWith('*.')
                 ? f.extension === extOrName.replace('*', '')
                 : f.fileName === extOrName
@@ -79,7 +79,7 @@ export class FrameworkDetector {
       // Dependency rules (package.json)
       if (rule.dependencyRules && pkgJson) {
         for (const depRule of rule.dependencyRules) {
-          const matched = (depRule.packages || []).filter(pkg => allDeps[pkg]);
+          const matched = (depRule.packages || []).filter((pkg) => allDeps[pkg]);
           if (matched.length > 0) {
             score += depRule.weight;
             evidence.push({
@@ -94,11 +94,26 @@ export class FrameworkDetector {
       // Content rules (regex on manifests or code)
       if (rule.contentRules) {
         for (const contentRule of rule.contentRules) {
-          const reg = typeof contentRule.pattern === 'string'
-            ? new RegExp(contentRule.pattern, 'i')
-            : contentRule.pattern;
+          const reg =
+            typeof contentRule.pattern === 'string'
+              ? new RegExp(contentRule.pattern, 'i')
+              : contentRule.pattern;
 
-          if (contentRule.filePattern === 'requirements.txt' && reqContent) {
+          if (['pom.xml', 'build.gradle'].includes(contentRule.filePattern)) {
+            const file = contentRule.filePattern;
+            if (
+              reg.test(readFileSafe(path.join(componentDir, file)) || '') ||
+              (file === 'build.gradle' &&
+                reg.test(readFileSafe(path.join(componentDir, file + '.kts')) || ''))
+            ) {
+              score += contentRule.weight;
+              evidence.push({
+                source: file,
+                weight: contentRule.weight,
+                description: contentRule.description,
+              });
+            }
+          } else if (contentRule.filePattern === 'requirements.txt' && reqContent) {
             if (reg.test(reqContent)) {
               score += contentRule.weight;
               evidence.push({

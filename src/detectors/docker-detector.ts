@@ -1,3 +1,4 @@
+import { parse } from 'yaml';
 import path from 'node:path';
 import type { ScannedFile } from '../scanner/file-scanner.js';
 import type { DockerAnalysis } from '../types/project.js';
@@ -5,15 +6,10 @@ import { readFileSafe } from '../utils/filesystem.js';
 import { checkToolInstalled } from '../utils/process.js';
 
 export class DockerDetector {
-  static async detect(
-    rootDir: string,
-    files: ScannedFile[]
-  ): Promise<DockerAnalysis> {
-    const fileNames = new Set(files.map(f => f.fileName));
-
+  static async detect(rootDir: string, files: ScannedFile[], probe = false): Promise<DockerAnalysis> {
     const dockerfiles = files
-      .filter(f => f.fileName === 'Dockerfile' || f.fileName.startsWith('Dockerfile.'))
-      .map(f => f.relativePath);
+      .filter((f) => f.fileName === 'Dockerfile' || f.fileName.startsWith('Dockerfile.'))
+      .map((f) => f.relativePath);
 
     const composeCandidates = [
       'docker-compose.yml',
@@ -23,8 +19,8 @@ export class DockerDetector {
     ];
 
     const composeFiles = files
-      .filter(f => composeCandidates.includes(f.fileName))
-      .map(f => f.relativePath);
+      .filter((f) => composeCandidates.includes(f.fileName))
+      .map((f) => f.relativePath);
 
     const services: string[] = [];
 
@@ -33,32 +29,19 @@ export class DockerDetector {
       const full = path.join(rootDir, compRel);
       const content = readFileSafe(full);
       if (content) {
-        const lines = content.split('\n');
-        let inServices = false;
-        let indentLevel = 0;
-
-        for (const line of lines) {
-          if (/^services:\s*$/.test(line.trim())) {
-            inServices = true;
-            continue;
-          }
-
-          if (inServices) {
-            // Check top level under services (indent 2 spaces)
-            const match = line.match(/^  ([a-zA-Z0-9_-]+):\s*$/);
-            if (match) {
-              services.push(match[1]);
-            } else if (/^[a-zA-Z0-9_-]+:/.test(line)) {
-              // Out of services block
-              inServices = false;
-            }
-          }
-        }
+        const servicesMap = parse(content)?.services;
+        if (servicesMap && typeof servicesMap === 'object') services.push(...Object.keys(servicesMap));
       }
     }
 
-    const dockerCheck = await checkToolInstalled('docker');
-    const composeCheck = await checkToolInstalled('docker', ['compose', 'version']);
+    const dockerCheck =
+      probe && (dockerfiles.length || composeFiles.length)
+        ? await checkToolInstalled('docker')
+        : { installed: false };
+    const composeCheck =
+      probe && composeFiles.length
+        ? await checkToolInstalled('docker', ['compose', 'version'])
+        : { installed: false };
 
     return {
       hasDockerfile: dockerfiles.length > 0,

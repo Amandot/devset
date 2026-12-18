@@ -1,46 +1,57 @@
+import { unfinishedInstalls } from '../utils/artifacts.js';
 import path from 'node:path';
-import type { ProjectAnalysis, ProjectComponent, ComponentService } from '../types/project.js';
+import type { ProjectAnalysis, ComponentService } from '../types/project.js';
 import type { SetupPlan, SetupStep } from '../types/setup-plan.js';
 import { DependencyValidator } from '../validators/dependency-validator.js';
-import { dirExists } from '../utils/filesystem.js';
+import { nodeIssues } from '../validators/node.js';
 
 export class PlanGenerator {
-  static generate(analysis: ProjectAnalysis): SetupPlan {
+  static generate(analysis: ProjectAnalysis, options: { docker?: boolean } = {}): SetupPlan {
     const actionableSteps: SetupStep[] = [];
 
-    // Consolidate run commands from all components
     const runCommands: ComponentService[] = [];
-    for (const comp of analysis.components) {
-      for (const service of comp.runCommands) {
-        // Avoid duplicate service names
-        const existingIdx = runCommands.findIndex(s => s.name === service.name);
-        if (existingIdx >= 0) {
-          service.name = `${comp.name}-${service.framework || 'svc'}`.toLowerCase();
-        }
-        runCommands.push(service);
+    for (const comp of analysis.components)
+      for (const svc of comp.runCommands) {
+        let name = svc.name;
+        let suffix = 2;
+        while (runCommands.some((s) => s.name === name)) name = svc.name + '-' + suffix++;
+        runCommands.push({ ...svc, name });
       }
-    }
-
-    // 1. Environment configuration steps
-    if (analysis.environment.exampleEnvFiles.length > 0 && analysis.environment.existingEnvFiles.length === 0) {
-      const exampleFile = analysis.environment.exampleEnvFiles[0];
+    const seen = new Set<string>();
+    for (const template of analysis.environment.exampleEnvFiles) {
+      const directory = path.posix.dirname(template);
+      if (
+        seen.has(directory) ||
+        analysis.environment.existingEnvFiles.some(
+          (file) =>
+            path.posix.dirname(file) === directory &&
+            ['.env', '.env.local', '.env.development'].includes(path.posix.basename(file))
+        )
+      )
+        continue;
+      seen.add(directory);
       actionableSteps.push({
-        id: 'setup-env',
+        id: 'env-' + directory,
         order: 0,
         category: 'environment',
-        title: `Create .env configuration`,
-        description: `Copy template from ${exampleFile} to .env for local configuration`,
-        directory: '.',
-        isOptional: true,
+        template,
+        directory,
+        title: 'Create ' + path.posix.join(directory, '.env'),
+        description: 'Copy ' + template,
+        isOptional: false,
         status: 'pending',
       });
     }
-
     // 2. Virtual environment creation for Python components
     for (const comp of analysis.components) {
-      if (comp.primaryLanguage === 'python') {
+      if (
+        comp.primaryLanguage === 'python' &&
+        (comp.primaryPackageManager === 'pip' || !comp.primaryPackageManager) &&
+        comp.manifestFiles.length
+      ) {
         const compAbsDir = comp.absolutePath || path.resolve(analysis.projectRoot, comp.path);
-        const hasVenv = comp.virtualEnv?.exists ?? (DependencyValidator.findVirtualEnv(compAbsDir) !== null);
+        const hasVenv =
+          comp.virtualEnv?.exists ?? DependencyValidator.findVirtualEnv(compAbsDir) !== null;
         if (!hasVenv) {
           actionableSteps.push({
             id: `venv-${comp.id}`,
@@ -59,23 +70,29 @@ export class PlanGenerator {
       }
     }
 
-    // 3. Dependency installation steps
+    const pending = unfinishedInstalls(analysis.projectRoot);
     for (const comp of analysis.components) {
       if (comp.installCommand) {
         let isInstalled = comp.dependenciesInstalled;
         if (isInstalled === undefined) {
           const compAbsDir = comp.absolutePath || path.resolve(analysis.projectRoot, comp.path);
-          if (comp.primaryLanguage === 'python') {
+          if (
+            comp.primaryLanguage === 'python' &&
+            (comp.primaryPackageManager === 'pip' || !comp.primaryPackageManager) &&
+            comp.manifestFiles.length
+          ) {
             const status = DependencyValidator.validateComponent(comp);
             isInstalled = status.isInstalled;
-          } else if (comp.manifestFiles.some(m => m.endsWith('package.json'))) {
-            isInstalled = dirExists(path.join(compAbsDir, 'node_modules'));
+          } else if (comp.manifestFiles.some((m) => m.endsWith('package.json'))) {
+            isInstalled =
+              nodeIssues(compAbsDir, comp.workspaceRoot || compAbsDir, false, comp.primaryPackageManager)
+                .length === 0;
           } else {
             isInstalled = false;
           }
         }
 
-        if (!isInstalled) {
+        if (!isInstalled || pending.has('install-' + comp.id)) {
           actionableSteps.push({
             id: `install-${comp.id}`,
             order: 0,
@@ -85,6 +102,8 @@ export class PlanGenerator {
             componentName: comp.name,
             directory: comp.path,
             command: comp.installCommand,
+            executable: comp.installCommand.split(' ')[0],
+            args: comp.installCommand.split(' ').slice(1),
             isOptional: false,
             status: 'pending',
           });
@@ -92,76 +111,77 @@ export class PlanGenerator {
       }
     }
 
-    // If no actionable setup steps are required, return an empty plan (already configured)
-    if (actionableSteps.length === 0) {
-      return {
-        id: `plan-${Date.now()}`,
-        createdAt: new Date().toISOString(),
-        projectRoot: analysis.projectRoot,
-        projectName: analysis.projectName,
-        projectType: analysis.projectType,
-        steps: [],
-        runCommands,
-        unsupportedEcosystems: analysis.unsupportedEcosystems,
-        warnings: analysis.warnings,
-        environmentSummary: {
-          missingVariables: analysis.environment.missingVariables,
-          exampleFiles: analysis.environment.exampleEnvFiles,
-          actionRecommended: undefined,
-        },
-      };
-    }
-
+    if (options.docker)
+      for (const file of analysis.docker.composeFiles) {
+        const args = ['compose', '-f', file, 'up', '-d', '--wait'];
+        actionableSteps.push({
+          id: 'compose-' + file,
+          order: 0,
+          category: 'dependency-install',
+          directory: '.',
+          title: 'Start ' + file,
+          description: 'Start Compose services',
+          executable: 'docker',
+          command: 'docker ' + args.join(' '),
+          args,
+          isOptional: false,
+          status: 'pending',
+        });
+      }
     const steps: SetupStep[] = [];
     let order = 1;
-
-    // Runtime checks needed for the project
     const neededRuntimes = new Set<string>();
-    for (const comp of analysis.components) {
-      if (comp.primaryLanguage === 'javascript' || comp.primaryLanguage === 'typescript') {
-        neededRuntimes.add('Node.js');
-      }
-      if (comp.primaryLanguage === 'python') {
+    for (const c of analysis.components) {
+      const manager = c.primaryPackageManager;
+      if (manager && ['npm', 'pnpm', 'yarn', 'bun'].includes(manager)) neededRuntimes.add('Node.js');
+      if (c.primaryLanguage === 'python' && c.manifestFiles.length && (!manager || manager === 'pip'))
         neededRuntimes.add('Python');
-      }
-      if (comp.primaryLanguage === 'java') {
-        neededRuntimes.add('Java');
-      }
+      if (manager === 'maven' || manager === 'gradle') neededRuntimes.add('Java');
+      const tool = c.installCommand?.split(' ')[0];
+      if (
+        tool &&
+        ['npm', 'yarn', 'pnpm', 'bun', 'mvn', 'gradle', 'pipenv', 'poetry', 'uv', 'conda'].includes(tool)
+      )
+        neededRuntimes.add(tool);
     }
+    if (options.docker && analysis.docker.hasCompose) neededRuntimes.add('docker');
+    if (actionableSteps.length) {
+      for (const runtime of neededRuntimes) {
+        steps.push({
+          id: `check-${runtime.toLowerCase()}`,
+          order: order++,
+          category: 'runtime-check',
+          title: `Verify ${runtime} runtime installation`,
+          description: `Ensure ${runtime} is installed and available in PATH`,
+          directory: '.',
+          runtimeRequired: { name: runtime },
+          isOptional: false,
+          status: 'pending',
+        });
+      }
 
-    for (const runtime of neededRuntimes) {
+      // Add actionable steps with sequential order numbers
+      for (const step of actionableSteps) {
+        step.order = order++;
+        steps.push(step);
+      }
+
+      // Validation step
       steps.push({
-        id: `check-${runtime.toLowerCase()}`,
+        id: 'validate-setup',
         order: order++,
-        category: 'runtime-check',
-        title: `Verify ${runtime} runtime installation`,
-        description: `Ensure ${runtime} is installed and available in PATH`,
+        category: 'validation',
+        title: 'Validate environment and dependency setup',
+        description: 'Check environment keys and installed dependencies',
         directory: '.',
-        runtimeRequired: { name: runtime },
         isOptional: false,
         status: 'pending',
       });
     }
-
-    // Add actionable steps with sequential order numbers
-    for (const step of actionableSteps) {
-      step.order = order++;
-      steps.push(step);
-    }
-
-    // Validation step
-    steps.push({
-      id: 'validate-setup',
-      order: order++,
-      category: 'validation',
-      title: 'Validate environment and dependency setup',
-      description: 'Check installed packages and service readiness',
-      directory: '.',
-      isOptional: false,
-      status: 'pending',
-    });
-
     return {
+      components: analysis.components,
+      errors: analysis.errors,
+      runtimeChecks: [...neededRuntimes],
       id: `plan-${Date.now()}`,
       createdAt: new Date().toISOString(),
       projectRoot: analysis.projectRoot,
@@ -174,9 +194,11 @@ export class PlanGenerator {
       environmentSummary: {
         missingVariables: analysis.environment.missingVariables,
         exampleFiles: analysis.environment.exampleEnvFiles,
-        actionRecommended: analysis.environment.exampleEnvFiles.length > 0 && analysis.environment.existingEnvFiles.length === 0
-          ? `Create .env by copying from ${analysis.environment.exampleEnvFiles[0]}`
-          : undefined,
+        actionRecommended:
+          analysis.environment.exampleEnvFiles.length > 0 &&
+          analysis.environment.existingEnvFiles.length === 0
+            ? `Create .env by copying from ${analysis.environment.exampleEnvFiles[0]}`
+            : undefined,
       },
     };
   }

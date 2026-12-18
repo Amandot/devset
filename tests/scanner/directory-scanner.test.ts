@@ -9,14 +9,14 @@ describe('DirectoryScanner', () => {
     const scanResult = scanDirectory(root);
     const components = DirectoryScanner.discoverComponents(root, scanResult.files);
 
-    const compPaths = components.map(c => c.relativePath);
+    const compPaths = components.map((c) => c.relativePath);
     expect(compPaths).toContain('frontend');
     expect(compPaths).toContain('backend');
 
-    const frontendComp = components.find(c => c.relativePath === 'frontend');
+    const frontendComp = components.find((c) => c.relativePath === 'frontend');
     expect(frontendComp?.suggestedType).toBe('frontend');
 
-    const backendComp = components.find(c => c.relativePath === 'backend');
+    const backendComp = components.find((c) => c.relativePath === 'backend');
     expect(backendComp?.suggestedType).toBe('backend');
   });
 

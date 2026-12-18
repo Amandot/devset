@@ -80,7 +80,7 @@ export function readFileSafe(filePath: string, maxLength: number = 250000): stri
 }
 
 export function readJsonSafe<T = any>(filePath: string): T | null {
-  const content = readFileSafe(filePath);
+  const content = readFileSafe(filePath, 16 * 1024 * 1024);
   if (!content) return null;
   try {
     return JSON.parse(content) as T;

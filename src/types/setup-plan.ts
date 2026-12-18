@@ -16,6 +16,7 @@ export interface SetupStep {
   description: string;
   componentName?: string;
   directory: string; // relative to project root
+  template?: string;
   command?: string;
   args?: string[];
   executable?: string;
@@ -36,6 +37,9 @@ export interface SetupPlan {
   projectName: string;
   projectType: ProjectType;
   steps: SetupStep[];
+  components?: import('./project.js').ProjectComponent[];
+  errors?: string[];
+  runtimeChecks?: string[];
   runCommands: ComponentService[];
   unsupportedEcosystems: string[];
   warnings: string[];
@@ -50,13 +54,15 @@ export interface ExecutionResult {
   success: boolean;
   totalSteps: number;
   completedSteps: number;
+  simulatedSteps?: number;
   failedSteps: number;
   skippedSteps: number;
   stepResults: Array<{
     stepId: string;
     title: string;
-    status: 'completed' | 'failed' | 'skipped';
+    status: 'simulated' | 'completed' | 'failed' | 'skipped';
     durationMs: number;
+    code?: 'CANCELLED' | 'RUNTIME_MISSING' | 'VALIDATION_FAILED' | 'INSTALL_FAILED' | 'STEP_FAILED';
     error?: string;
   }>;
   summary: string;

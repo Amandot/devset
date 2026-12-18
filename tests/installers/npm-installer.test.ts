@@ -8,7 +8,12 @@ describe('NpmInstaller --ignore-scripts', () => {
     vi.restoreAllMocks();
   });
 
-  const cases: Array<{ pm: string; command: string; expectedArgsWithout: string[]; expectedArgsWith: string[] }> = [
+  const cases: Array<{
+    pm: string;
+    command: string;
+    expectedArgsWithout: string[];
+    expectedArgsWith: string[];
+  }> = [
     {
       pm: 'npm',
       command: 'npm ci',

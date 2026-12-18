@@ -1,8 +1,6 @@
-import path from 'node:path';
 import { BaseInstaller, type InstallContext } from './base-installer.js';
 import type { SetupStep } from '../types/setup-plan.js';
 import type { CommandResult } from '../utils/process.js';
-import { fileExists, dirExists } from '../utils/filesystem.js';
 import { RuntimeValidator } from '../validators/runtime-validator.js';
 import { DependencyValidator } from '../validators/dependency-validator.js';
 
@@ -11,12 +9,8 @@ export class PythonInstaller extends BaseInstaller {
     return (
       step.category === 'virtual-environment' ||
       (step.category === 'dependency-install' &&
-        Boolean(
-          step.command?.includes('pip') ||
-            step.command?.includes('poetry') ||
-            step.command?.includes('pipenv') ||
-            step.command?.includes('uv') ||
-            step.command?.includes('python')
+        ['python', 'python3', 'pip', 'pip3', 'pipenv', 'poetry', 'uv', 'conda'].includes(
+          step.executable || step.command?.split(' ')[0] || ''
         ))
     );
   }
@@ -45,16 +39,10 @@ export class PythonInstaller extends BaseInstaller {
         };
       }
 
+      if (context.dryRun)
+        return this.executeCommand('python', ['-m', 'venv', '.venv'], fullDir, context);
       const pyCheck = await RuntimeValidator.checkPython();
       if (!pyCheck.installed || !pyCheck.executablePath) {
-        if (context.dryRun) {
-          return await this.executeCommand(
-            process.platform === 'win32' ? 'python' : 'python3',
-            ['-m', 'venv', '.venv'],
-            fullDir,
-            context
-          );
-        }
         return {
           stdout: '',
           stderr: 'Python 3 was not found. Install Python 3 and try again.',
@@ -75,7 +63,15 @@ export class PythonInstaller extends BaseInstaller {
     // Case 2: Install dependencies into venv
     const venvPy = PythonInstaller.getVenvPython(fullDir);
 
-    if (step.command?.includes('pip')) {
+    const executable = step.executable || step.command?.split(' ')[0] || '';
+    if (['pipenv', 'poetry', 'uv', 'conda'].includes(executable))
+      return this.executeCommand(
+        executable,
+        step.args ?? step.command?.split(' ').slice(1) ?? [],
+        fullDir,
+        context
+      );
+    if (step.command && /^(?:pip3?|python3? -m pip) /.test(step.command)) {
       if (!venvPy && !context.dryRun) {
         return {
           stdout: '',
@@ -91,25 +87,11 @@ export class PythonInstaller extends BaseInstaller {
       const pythonExe = venvPy || simulatedVenvPy;
       const match = step.command.match(/-r\s+([^\s]+)/);
       const reqFile = match ? match[1] : 'requirements.txt';
-      const args = ['-m', 'pip', 'install', '-r', reqFile];
+      const args = ['-m', 'pip', 'install', ...(step.command.endsWith(' .') ? ['.'] : ['-r', reqFile])];
 
       return await this.executeCommand(pythonExe, args, fullDir, context);
     }
 
-    // poetry, uv, and pipenv manage their own isolated virtual environments
-    if (step.command?.includes('poetry')) {
-      return await this.executeCommand('poetry', ['install'], fullDir, context);
-    }
-
-    if (step.command?.includes('uv')) {
-      return await this.executeCommand('uv', ['sync'], fullDir, context);
-    }
-
-    if (step.command?.includes('pipenv')) {
-      return await this.executeCommand('pipenv', ['install'], fullDir, context);
-    }
-
-    // Default fallback: never allow pip or system python pip execution
     const exe = step.executable;
     const args = step.args || [];
     if (!exe || exe === 'pip' || exe === 'pip3' || (args.includes('pip') && !venvPy)) {

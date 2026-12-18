@@ -7,6 +7,7 @@ import { PlanGenerator } from '../../src/core/plan-generator.js';
 import { ExecutionEngine } from '../../src/core/execution-engine.js';
 import { DependencyValidator } from '../../src/validators/dependency-validator.js';
 import { setupCommand } from '../../src/cli/commands/setup.js';
+import * as proc from '../../src/utils/process.js';
 import { logger } from '../../src/utils/logger.js';
 
 describe('Django Setup Idempotency & Dependency Detection', () => {
@@ -25,12 +26,14 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
   /**
    * Helper to set up a Django project structure in tempDir
    */
-  function createDjangoProject(options: {
-    hasEnv?: boolean;
-    envContent?: string;
-    hasExampleEnv?: boolean;
-    requirements?: string[];
-  } = {}) {
+  function createDjangoProject(
+    options: {
+      hasEnv?: boolean;
+      envContent?: string;
+      hasExampleEnv?: boolean;
+      requirements?: string[];
+    } = {}
+  ) {
     // manage.py
     fs.writeFileSync(
       path.join(tempDir, 'manage.py'),
@@ -57,7 +60,8 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     if (options.hasEnv) {
       fs.writeFileSync(
         path.join(tempDir, '.env'),
-        options.envContent ?? 'DEBUG=True\nSECRET_KEY=my-super-secret-production-key\n'
+        options.envContent ??
+          'DEBUG=True\nSECRET_KEY=my-super-secret-production-key\nDATABASE_URL=local\n'
       );
     }
   }
@@ -65,7 +69,10 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
   /**
    * Helper to create a virtual environment structure (cross-platform)
    */
-  function createVirtualEnv(venvName: '.venv' | 'venv' = '.venv', installedPackages: Record<string, string> = {}) {
+  function createVirtualEnv(
+    venvName: '.venv' | 'venv' = '.venv',
+    installedPackages: Record<string, string> = {}
+  ) {
     const venvDir = path.join(tempDir, venvName);
 
     // Create binary directories for both Windows & Unix to ensure cross-platform test reliability
@@ -74,10 +81,10 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     fs.mkdirSync(scriptsDir, { recursive: true });
     fs.mkdirSync(binDir, { recursive: true });
 
-    fs.writeFileSync(path.join(scriptsDir, 'python.exe'), '');
-    fs.writeFileSync(path.join(scriptsDir, 'python'), '');
-    fs.writeFileSync(path.join(binDir, 'python'), '');
-    fs.writeFileSync(path.join(binDir, 'python3'), '');
+    // Simulate executable metadata for offline analysis only.
+    const interpreter =
+      process.platform === 'win32' ? path.join(scriptsDir, 'python.exe') : path.join(binDir, 'python');
+    fs.writeFileSync(interpreter, 'fixture', { mode: 0o755 });
 
     // Create site-packages directories (Windows and Linux locations)
     const siteDirs = [
@@ -100,7 +107,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
 
     const analysis = await ProjectAnalyzer.analyze(tempDir);
     expect(analysis.projectType).toBe('backend');
-    expect(analysis.technologies.some(t => t.name === 'Django')).toBe(true);
+    expect(analysis.technologies.some((t) => t.name === 'Django')).toBe(true);
     expect(analysis.components[0].virtualEnv?.exists).toBe(false);
     expect(analysis.components[0].dependenciesInstalled).toBe(false);
 
@@ -108,17 +115,17 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
 
     // Verify all steps are generated for first-time run
     expect(plan.steps.length).toBe(5);
-    const stepCategories = plan.steps.map(s => s.category);
+    const stepCategories = plan.steps.map((s) => s.category);
     expect(stepCategories).toContain('runtime-check');
     expect(stepCategories).toContain('environment');
     expect(stepCategories).toContain('virtual-environment');
     expect(stepCategories).toContain('dependency-install');
     expect(stepCategories).toContain('validation');
 
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep?.command).toBe('python -m venv .venv');
 
-    const installStep = plan.steps.find(s => s.category === 'dependency-install');
+    const installStep = plan.steps.find((s) => s.category === 'dependency-install');
     expect(installStep?.command).toBe('python -m pip install -r requirements.txt');
   });
 
@@ -130,9 +137,9 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     });
 
     createVirtualEnv('.venv', {
-      'django': '4.2.1',
-      'psycopg2_binary': '2.9.9',
-      'python_dotenv': '1.0.0',
+      django: '4.2.1',
+      psycopg2_binary: '2.9.9',
+      python_dotenv: '1.0.0',
     });
 
     const analysis = await ProjectAnalyzer.analyze(tempDir);
@@ -144,6 +151,13 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     // Since project is already configured, 0 steps should be generated
     expect(plan.steps.length).toBe(0);
 
+    vi.spyOn(proc, 'runProcess').mockResolvedValue({
+      success: true,
+      stdout: '{"install":[]}',
+      stderr: '',
+      exitCode: 0,
+      durationMs: 1,
+    });
     // ExecutionEngine handles 0-step plan cleanly
     const engine = new ExecutionEngine();
     const result = await engine.executePlan(plan);
@@ -155,6 +169,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     await setupCommand(tempDir, { yes: true });
     expect(successSpy).toHaveBeenCalledWith('No setup changes required. Project is already configured!');
     successSpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   it('3. Existing virtual environment with missing dependencies generates only install step', async () => {
@@ -166,7 +181,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
 
     // Virtual environment has django, but is missing psycopg2-binary and python-dotenv
     createVirtualEnv('.venv', {
-      'django': '4.2.1',
+      django: '4.2.1',
     });
 
     const analysis = await ProjectAnalyzer.analyze(tempDir);
@@ -175,14 +190,14 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
 
     const plan = PlanGenerator.generate(analysis);
 
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep).toBeUndefined(); // NEVER re-create existing virtual environment!
 
-    const installStep = plan.steps.find(s => s.category === 'dependency-install');
+    const installStep = plan.steps.find((s) => s.category === 'dependency-install');
     expect(installStep).toBeDefined(); // MUST generate installation step for missing packages
     expect(installStep?.command).toBe('python -m pip install -r requirements.txt');
 
-    const envStep = plan.steps.find(s => s.category === 'environment');
+    const envStep = plan.steps.find((s) => s.category === 'environment');
     expect(envStep).toBeUndefined(); // .env already exists, do not recreate
   });
 
@@ -194,8 +209,8 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     });
 
     createVirtualEnv('.venv', {
-      'django': '4.2.14',
-      'psycopg2_binary': '2.9.9',
+      django: '4.2.14',
+      psycopg2_binary: '2.9.9',
     });
 
     const analysis = await ProjectAnalyzer.analyze(tempDir);
@@ -205,13 +220,13 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     const plan = PlanGenerator.generate(analysis);
 
     // Only .env creation and validation should be generated, NO venv or install steps
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep).toBeUndefined();
 
-    const installStep = plan.steps.find(s => s.category === 'dependency-install');
+    const installStep = plan.steps.find((s) => s.category === 'dependency-install');
     expect(installStep).toBeUndefined();
 
-    const envStep = plan.steps.find(s => s.category === 'environment');
+    const envStep = plan.steps.find((s) => s.category === 'environment');
     expect(envStep).toBeDefined();
   });
 
@@ -223,7 +238,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     expect(analysis.components[0].virtualEnv?.exists).toBe(false);
 
     const plan = PlanGenerator.generate(analysis);
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep).toBeDefined();
     expect(venvStep?.command).toBe('python -m venv .venv');
   });
@@ -242,7 +257,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     expect(analysis.components[0].virtualEnv?.exists).toBe(false);
 
     const plan = PlanGenerator.generate(analysis);
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep).toBeDefined();
   });
 
@@ -251,9 +266,9 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
 
     // Create "venv" (not ".venv") with all dependencies
     createVirtualEnv('venv', {
-      'django': '4.2.1',
-      'psycopg2_binary': '2.9.9',
-      'python_dotenv': '1.0.0',
+      django: '4.2.1',
+      psycopg2_binary: '2.9.9',
+      python_dotenv: '1.0.0',
     });
 
     const venvInfo = DependencyValidator.findVirtualEnv(tempDir);
@@ -265,7 +280,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     expect(analysis.components[0].dependenciesInstalled).toBe(true);
 
     const plan = PlanGenerator.generate(analysis);
-    const venvStep = plan.steps.find(s => s.category === 'virtual-environment');
+    const venvStep = plan.steps.find((s) => s.category === 'virtual-environment');
     expect(venvStep).toBeUndefined(); // Reuses existing venv!
   });
 
@@ -281,7 +296,7 @@ describe('Django Setup Idempotency & Dependency Detection', () => {
     expect(analysis.environment.existingEnvFiles).toContain('.env');
 
     const plan = PlanGenerator.generate(analysis);
-    const envStep = plan.steps.find(s => s.category === 'environment');
+    const envStep = plan.steps.find((s) => s.category === 'environment');
     expect(envStep).toBeUndefined(); // No step generated to overwrite .env
 
     // Verify ExecutionEngine environment handler also explicitly preserves existing .env

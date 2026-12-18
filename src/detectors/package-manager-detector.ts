@@ -6,7 +6,7 @@ import type {
   SupportedPackageManager,
 } from '../types/project.js';
 import { PACKAGE_MANAGER_RULES } from './rules.js';
-import { readFileSafe, readJsonSafe } from '../utils/filesystem.js';
+import { dirExists, readFileSafe, readJsonSafe } from '../utils/filesystem.js';
 
 export interface PackageManagerDetectionResult {
   technologies: DetectedTechnology[];
@@ -18,15 +18,16 @@ export interface PackageManagerDetectionResult {
 }
 
 export class PackageManagerDetector {
-  static detect(
-    componentDir: string,
-    files: ScannedFile[]
-  ): PackageManagerDetectionResult {
+  static detect(componentDir: string, files: ScannedFile[]): PackageManagerDetectionResult {
     const results: DetectedTechnology[] = [];
-    const fileNames = new Set(files.map(f => f.fileName));
+    const fileNames = new Set(files.map((f) => f.fileName));
 
     const pkgPath = path.join(componentDir, 'package.json');
-    const pkgJson = readJsonSafe<{ packageManager?: string }>(pkgPath);
+    const pkgJson = readJsonSafe<{
+      packageManager?: string;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>(pkgPath);
 
     const pyprojectPath = path.join(componentDir, 'pyproject.toml');
     const pyprojectContent = readFileSafe(pyprojectPath);
@@ -55,8 +56,12 @@ export class PackageManagerDetector {
       }
 
       // Check packageManager field in package.json (e.g. "pnpm@8.15.0")
-      if (pkgJson && pkgJson.packageManager && rule.packageManager) {
-        if (pkgJson.packageManager.startsWith(rule.packageManager)) {
+      if (
+        fileNames.has('package.json') &&
+        typeof pkgJson?.packageManager === 'string' &&
+        rule.packageManager
+      ) {
+        if (pkgJson.packageManager.split('@')[0] === rule.packageManager) {
           const weight = 35;
           score += weight;
           evidence.push({
@@ -68,11 +73,12 @@ export class PackageManagerDetector {
       }
 
       // Check pyproject.toml tools
-      if (rule.contentRules && pyprojectContent) {
+      if (fileNames.has('pyproject.toml') && rule.contentRules && pyprojectContent) {
         for (const contentRule of rule.contentRules) {
-          const reg = typeof contentRule.pattern === 'string'
-            ? new RegExp(contentRule.pattern, 'i')
-            : contentRule.pattern;
+          const reg =
+            typeof contentRule.pattern === 'string'
+              ? new RegExp(contentRule.pattern, 'i')
+              : contentRule.pattern;
           if (reg.test(pyprojectContent)) {
             score += contentRule.weight;
             evidence.push({
@@ -104,9 +110,11 @@ export class PackageManagerDetector {
       { name: 'pnpm', file: 'pnpm-lock.yaml' },
       { name: 'bun', file: 'bun.lockb' },
       { name: 'bun', file: 'bun.lock' },
-    ].filter(l => fileNames.has(l.file));
+    ].filter((l) => fileNames.has(l.file));
 
-    const distinctNodeManagers = Array.from(new Set(nodeLocks.map(l => l.name))) as SupportedPackageManager[];
+    const distinctNodeManagers = Array.from(
+      new Set(nodeLocks.map((l) => l.name))
+    ) as SupportedPackageManager[];
     const hasConflict = distinctNodeManagers.length > 1;
 
     // Resolve primary package manager
@@ -127,19 +135,48 @@ export class PackageManagerDetector {
     }
 
     // Determine deterministic install command
+    if (!primary && fileNames.has('pyproject.toml')) primary = 'pip';
+    const declared = pkgJson?.packageManager?.split('@')[0] as SupportedPackageManager | undefined;
+    if (fileNames.has('package.json') && declared && ['npm', 'pnpm', 'yarn', 'bun'].includes(declared)) {
+      primary = declared;
+      if (distinctNodeManagers.length && !distinctNodeManagers.includes(declared))
+        distinctNodeManagers.push(declared);
+    }
     let installCommand: string | undefined;
     if (primary === 'npm') {
       installCommand = fileNames.has('package-lock.json') ? 'npm ci' : 'npm install';
     } else if (primary === 'yarn') {
-      installCommand = fileNames.has('yarn.lock') ? 'yarn install --frozen-lockfile' : 'yarn install';
+      const modern =
+        fileNames.has('.yarnrc.yml') || /^yarn@(?:[2-9]|\d{2,})\./.test(pkgJson?.packageManager || '');
+      installCommand = fileNames.has('yarn.lock')
+        ? modern
+          ? 'yarn install --immutable'
+          : 'yarn install --frozen-lockfile'
+        : 'yarn install';
     } else if (primary === 'pnpm') {
-      installCommand = fileNames.has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile' : 'pnpm install';
+      installCommand = fileNames.has('pnpm-lock.yaml')
+        ? 'pnpm install --frozen-lockfile'
+        : 'pnpm install';
     } else if (primary === 'bun') {
-      installCommand = (fileNames.has('bun.lockb') || fileNames.has('bun.lock'))
-        ? 'bun install --frozen-lockfile'
-        : 'bun install';
+      installCommand =
+        fileNames.has('bun.lockb') || fileNames.has('bun.lock')
+          ? 'bun install --frozen-lockfile'
+          : 'bun install';
+      // Bun's hoisted linker can fail with EPERM on Windows for local directories.
+      if (
+        process.platform === 'win32' &&
+        Object.values({ ...pkgJson?.dependencies, ...pkgJson?.devDependencies }).some(
+          (spec) =>
+            typeof spec === 'string' &&
+            spec.startsWith('file:') &&
+            dirExists(path.resolve(componentDir, spec.slice(5)))
+        )
+      )
+        installCommand += ' --linker=isolated';
     } else if (primary === 'pip') {
-      installCommand = 'python -m pip install -r requirements.txt';
+      installCommand = fileNames.has('requirements.txt')
+        ? 'python -m pip install -r requirements.txt'
+        : 'python -m pip install .';
     } else if (primary === 'poetry') {
       installCommand = 'poetry install';
     } else if (primary === 'pipenv') {
@@ -147,16 +184,22 @@ export class PackageManagerDetector {
     } else if (primary === 'uv') {
       installCommand = 'uv sync';
     } else if (primary === 'conda') {
-      installCommand = 'conda env update --file environment.yml';
+      installCommand =
+        'conda env update --prefix .devset/conda --file ' +
+        (fileNames.has('environment.yml') ? 'environment.yml' : 'environment.yaml');
     } else if (primary === 'maven') {
       const isWin = process.platform === 'win32';
-      installCommand = fileNames.has('mvnw') || fileNames.has('mvnw.cmd')
-        ? (isWin ? 'mvnw.cmd clean install' : './mvnw clean install')
+      installCommand = fileNames.has(isWin ? 'mvnw.cmd' : 'mvnw')
+        ? isWin
+          ? 'mvnw.cmd clean install'
+          : './mvnw clean install'
         : 'mvn clean install';
     } else if (primary === 'gradle') {
       const isWin = process.platform === 'win32';
-      installCommand = fileNames.has('gradlew') || fileNames.has('gradlew.bat')
-        ? (isWin ? 'gradlew.bat build' : './gradlew build')
+      installCommand = fileNames.has(isWin ? 'gradlew.bat' : 'gradlew')
+        ? isWin
+          ? 'gradlew.bat build'
+          : './gradlew build'
         : 'gradle build';
     }
 
@@ -164,8 +207,8 @@ export class PackageManagerDetector {
       technologies: results,
       primary,
       installCommand,
-      hasConflict,
-      conflictingManagers: hasConflict ? distinctNodeManagers : undefined,
+      hasConflict: hasConflict || distinctNodeManagers.length > 1,
+      conflictingManagers: distinctNodeManagers.length > 1 ? distinctNodeManagers : undefined,
       lockfiles: lockfilesFound,
     };
   }

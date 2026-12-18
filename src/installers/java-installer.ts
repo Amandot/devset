@@ -8,11 +8,8 @@ export class JavaInstaller extends BaseInstaller {
   canHandle(step: SetupStep): boolean {
     return (
       step.category === 'dependency-install' &&
-      Boolean(
-        step.command?.includes('mvn') ||
-          step.command?.includes('gradle') ||
-          step.command?.includes('mvnw') ||
-          step.command?.includes('gradlew')
+      ['mvn', 'mvnw.cmd', './mvnw', 'gradle', 'gradlew.bat', './gradlew'].includes(
+        step.executable || step.command?.split(' ')[0] || ''
       )
     );
   }
@@ -24,7 +21,7 @@ export class JavaInstaller extends BaseInstaller {
     let executable = 'mvn';
     let args = ['clean', 'install'];
 
-    if (step.command?.includes('gradle')) {
+    if ((step.executable || step.command?.split(' ')[0])?.includes('gradle')) {
       executable = 'gradle';
       args = ['build'];
 

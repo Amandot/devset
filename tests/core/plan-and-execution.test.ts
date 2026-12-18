@@ -13,7 +13,7 @@ describe('Core Plan Generator & Execution Engine', () => {
     expect(plan.steps.length).toBeGreaterThanOrEqual(4);
 
     // Verify categories
-    const categories = plan.steps.map(s => s.category);
+    const categories = plan.steps.map((s) => s.category);
     expect(categories).toContain('runtime-check');
     expect(categories).toContain('environment');
     expect(categories).toContain('virtual-environment');
@@ -33,7 +33,8 @@ describe('Core Plan Generator & Execution Engine', () => {
     const result = await engine.executePlan(plan, { dryRun: true });
 
     expect(result.success).toBe(true);
-    expect(result.completedSteps).toBe(plan.steps.length);
+    expect(result.completedSteps).toBe(0);
+    expect(result.simulatedSteps).toBe(plan.steps.length);
     expect(result.failedSteps).toBe(0);
   });
 });

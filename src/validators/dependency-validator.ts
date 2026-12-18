@@ -1,3 +1,8 @@
+import { fileURLToPath } from 'node:url';
+import { parse } from 'smol-toml';
+import { resolveWithinRoot } from '../utils/filesystem.js';
+import { nodeIssues } from './node.js';
+import { compare, valid, satisfies, validRange } from '@renovatebot/pep440';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dirExists, fileExists, readFileSafe } from '../utils/filesystem.js';
@@ -40,7 +45,8 @@ export interface ComponentDependencyStatus {
 export function isRealExecutable(filePath: string): boolean {
   try {
     const stat = fs.statSync(filePath);
-    return stat.size > 100;
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return stat.isFile() && stat.size > 0;
   } catch {
     return false;
   }
@@ -53,65 +59,20 @@ export function normalizePackageName(name: string): string {
 export function parseVersion(v: string): number[] {
   return v
     .split(/[.\-+]/)
-    .map(part => parseInt(part, 10))
-    .filter(n => !isNaN(n));
+    .map((part) => parseInt(part, 10))
+    .filter((n) => !isNaN(n));
 }
 
-export function compareVersions(v1: string, v2: string): number {
-  const p1 = parseVersion(v1);
-  const p2 = parseVersion(v2);
-  const len = Math.max(p1.length, p2.length);
-  for (let i = 0; i < len; i++) {
-    const num1 = p1[i] ?? 0;
-    const num2 = p2[i] ?? 0;
-    if (num1 > num2) return 1;
-    if (num1 < num2) return -1;
-  }
-  return 0;
+export function compareVersions(v1: string, v2: string) {
+  if (!valid(v1) || !valid(v2)) throw new Error('Invalid Python package version');
+  return compare(v1, v2);
 }
-
-export function checkSingleConstraint(installed: string, op: string, target: string): boolean {
-  const cmp = compareVersions(installed, target);
-  switch (op) {
-    case '==':
-    case '===':
-      return cmp === 0;
-    case '!=':
-      return cmp !== 0;
-    case '>=':
-      return cmp >= 0;
-    case '<=':
-      return cmp <= 0;
-    case '>':
-      return cmp > 0;
-    case '<':
-      return cmp < 0;
-    case '~=': {
-      if (cmp < 0) return false;
-      const targetParts = parseVersion(target);
-      if (targetParts.length <= 1) return true;
-      const prefixParts = targetParts.slice(0, targetParts.length - 1);
-      prefixParts[prefixParts.length - 1] += 1;
-      const maxVer = prefixParts.join('.');
-      return compareVersions(installed, maxVer) < 0;
-    }
-    default:
-      return true;
-  }
+export function checkSingleConstraint(installed: string, op: string, target: string) {
+  return checkSpecifier(installed, op + target);
 }
-
-export function checkSpecifier(installed: string, spec?: string): boolean {
-  if (!spec || !spec.trim()) return true;
-  const clauses = spec.split(',').map(c => c.trim()).filter(Boolean);
-  for (const clause of clauses) {
-    const match = clause.match(/^([<>=!~]+)\s*([0-9a-zA-Z.\-_+]+)$/);
-    if (!match) continue;
-    const [, op, target] = match;
-    if (!checkSingleConstraint(installed, op, target)) {
-      return false;
-    }
-  }
-  return true;
+export function checkSpecifier(installed: string, spec?: string) {
+  if (!spec?.trim()) return true;
+  return Boolean(valid(installed) && validRange(spec) && satisfies(installed, spec));
 }
 
 export function parseRequirementsTxt(content: string): ParsedRequirement[] {
@@ -139,91 +100,52 @@ export function parseRequirementsTxt(content: string): ParsedRequirement[] {
 }
 
 export function parsePyprojectToml(content: string): ParsedRequirement[] {
-  const reqs: ParsedRequirement[] = [];
-  const lines = content.split('\n');
-  let inDependencies = false;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line.startsWith('dependencies = [') || line.startsWith('[tool.poetry.dependencies]')) {
-      inDependencies = true;
-      continue;
-    }
-    if (inDependencies && line.startsWith(']')) {
-      inDependencies = false;
-      continue;
-    }
-    if (inDependencies && (line.startsWith('[') || line.startsWith('optional-dependencies'))) {
-      inDependencies = false;
-      continue;
-    }
-
-    if (inDependencies) {
-      const match = line.match(/["']([a-zA-Z0-9_\-\.]+)(?:\[[^\]]*\])?\s*([<>=!~^].*?)?["']/);
-      if (match) {
-        const name = match[1];
-        const spec = match[2]?.trim();
-        reqs.push({
-          name,
-          normalizedName: normalizePackageName(name),
-          spec,
-          raw: line,
-        });
-      }
-    }
-  }
-  return reqs;
+  const doc = parse(content) as {
+    project?: { dependencies?: string[] };
+    tool?: { poetry?: { dependencies?: Record<string, unknown> } };
+  };
+  return [
+    ...parseRequirementsTxt(doc.project?.dependencies?.join('\n') || ''),
+    ...fromTable(doc.tool?.poetry?.dependencies),
+  ];
+}
+function fromTable(table?: Record<string, unknown>) {
+  return Object.entries(table || {})
+    .filter(([key]) => key !== 'python')
+    .map(([name, v]) => ({
+      name,
+      normalizedName: normalizePackageName(name),
+      raw: name,
+      spec: typeof v === 'string' && v !== '*' ? v : undefined,
+    }));
+}
+export function parsePipfile(content: string) {
+  return fromTable(parse(content).packages as Record<string, unknown>);
 }
 
-export function parsePipfile(content: string): ParsedRequirement[] {
-  const reqs: ParsedRequirement[] = [];
-  const lines = content.split('\n');
-  let inPackages = false;
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line === '[packages]') {
-      inPackages = true;
-      continue;
-    }
-    if (inPackages && line.startsWith('[')) {
-      inPackages = false;
-      continue;
-    }
-
-    if (inPackages) {
-      const match = line.match(/^([a-zA-Z0-9_\-\.]+)\s*=\s*["']([^"']+)["']/);
-      if (match) {
-        const name = match[1];
-        const val = match[2].trim();
-        const spec = val === '*' ? undefined : val;
-        reqs.push({
-          name,
-          normalizedName: normalizePackageName(name),
-          spec,
-          raw: line,
-        });
-      }
-    }
-  }
-  return reqs;
-}
-
-export function parseDeclaredDependencies(componentDir: string, manifestFiles: string[] = []): ParsedRequirement[] {
+export function parseDeclaredDependencies(
+  componentDir: string,
+  manifestFiles: string[] = []
+): ParsedRequirement[] {
   const reqs: ParsedRequirement[] = [];
   const visited = new Set<string>();
 
-  const reqFiles = manifestFiles.filter(f => f.toLowerCase().includes('requirement') && f.endsWith('.txt'));
+  const reqFiles = manifestFiles.filter(
+    (f) => f.toLowerCase().includes('requirement') && f.endsWith('.txt')
+  );
   if (reqFiles.length === 0 && fileExists(path.join(componentDir, 'requirements.txt'))) {
     reqFiles.push('requirements.txt');
   }
 
   for (const file of reqFiles) {
-    const full = path.resolve(componentDir, file);
+    const full = resolveWithinRoot(componentDir, file);
+    if (!full) continue;
     if (visited.has(full)) continue;
     visited.add(full);
     const content = readFileSafe(full);
     if (content) {
+      for (const m of content.matchAll(/^\s*(?:-r|--requirement)\s+([^\s#]+)/gm))
+        reqFiles.push(path.resolve(path.dirname(full), m[1]));
       reqs.push(...parseRequirementsTxt(content));
     }
   }
@@ -252,6 +174,29 @@ export function parseDeclaredDependencies(componentDir: string, manifestFiles: s
 }
 
 export class DependencyValidator {
+  // Planning is offline. Never invoke Python or pip while scanning a repository.
+  static inspectPython(dir: string, files: string[], venv = this.findVirtualEnv(dir)) {
+    if (!venv) return { satisfied: false };
+    const installed = this.getInstalledPackagesFromSitePackages(venv.dir);
+    const reqs = parseDeclaredDependencies(dir, files);
+    const text = readFileSafe(path.join(dir, 'requirements.txt')) || '';
+    if (!text && fileExists(path.join(dir, 'pyproject.toml'))) {
+      const doc = parse(readFileSafe(path.join(dir, 'pyproject.toml')) || '') as {
+        project?: { name?: string };
+      };
+      if (!doc.project?.name || !installed[normalizePackageName(doc.project.name)])
+        return { satisfied: false };
+    }
+    if (/^\s*(?:-e|--editable)|;| @ /m.test(text)) return { satisfied: false };
+    return {
+      satisfied:
+        reqs.length > 0 &&
+        reqs.every(
+          (r) => installed[r.normalizedName] && checkSpecifier(installed[r.normalizedName], r.spec)
+        ),
+    };
+  }
+
   /**
    * Detect existing .venv and venv directories.
    * Windows: Scripts/python.exe
@@ -280,7 +225,7 @@ export class DependencyValidator {
           ];
 
       for (const bin of binCandidates) {
-        if (fileExists(bin)) {
+        if (isRealExecutable(bin)) {
           return {
             dir: venvDir,
             pythonPath: bin,
@@ -339,24 +284,26 @@ export class DependencyValidator {
   /**
    * Query installed distributions from Python using standard library importlib.metadata
    */
-  static async getInstalledPackagesFromPython(pythonBin: string): Promise<Record<string, string> | null> {
+  static async getInstalledPackagesFromPython(
+    pythonBin: string
+  ): Promise<Record<string, string> | null> {
     if (!isRealExecutable(pythonBin)) {
       return null;
     }
 
     const script =
-      "import json, sys\n" +
-      "try:\n" +
-      "    import importlib.metadata as md\n" +
+      'import json, sys\n' +
+      'try:\n' +
+      '    import importlib.metadata as md\n' +
       "    d = {dist.metadata['Name'].lower().replace('_', '-').replace('.', '-'): dist.version for dist in md.distributions() if dist.metadata and 'Name' in dist.metadata}\n" +
-      "    print(json.dumps(d))\n" +
-      "except Exception:\n" +
-      "    try:\n" +
-      "        import pkg_resources\n" +
+      '    print(json.dumps(d))\n' +
+      'except Exception:\n' +
+      '    try:\n' +
+      '        import pkg_resources\n' +
       "        d = {dist.key.lower().replace('_', '-').replace('.', '-'): dist.version for dist in pkg_resources.working_set}\n" +
-      "        print(json.dumps(d))\n" +
-      "    except Exception:\n" +
-      "        print(json.dumps({}))";
+      '        print(json.dumps(d))\n' +
+      '    except Exception:\n' +
+      '        print(json.dumps({}))';
 
     try {
       const res = await runProcess(pythonBin, ['-c', script], { timeoutMs: 5000 });
@@ -374,73 +321,72 @@ export class DependencyValidator {
     pythonBin: string,
     reqPath: string,
     componentDir: string
-  ): Promise<{ success: boolean; allSatisfied: boolean; wouldInstall: string[]; error?: string; hasConflict: boolean }> {
+  ): Promise<{
+    success: boolean;
+    allSatisfied: boolean;
+    wouldInstall: string[];
+    error?: string;
+    hasConflict: boolean;
+  }> {
     if (!isRealExecutable(pythonBin)) {
       return { success: false, allSatisfied: false, wouldInstall: [], hasConflict: false };
     }
 
-    try {
-      const res = await runProcess(
-        pythonBin,
-        ['-m', 'pip', 'install', '--dry-run', '-r', reqPath],
-        { cwd: componentDir, timeoutMs: 10000 }
-      );
-
-      const combinedOutput = `${res.stdout}\n${res.stderr}`;
-      const hasConflict = /conflict|conflicting|ResolutionImpossible|incompatible/i.test(combinedOutput);
-
-      if (res.success) {
-        const wouldInstall: string[] = [];
-        const lines = res.stdout.split('\n');
-        for (const line of lines) {
-          if (line.includes('Would install')) {
-            wouldInstall.push(line.replace(/.*Would install\s+/, '').trim());
-          }
-        }
-        const allSatisfied = wouldInstall.length === 0 && res.stdout.includes('Requirement already satisfied');
-        return {
-          success: true,
-          allSatisfied,
-          wouldInstall,
-          hasConflict,
-        };
-      } else {
-        return {
-          success: false,
-          allSatisfied: false,
-          wouldInstall: [],
-          error: res.stderr || res.stdout,
-          hasConflict,
-        };
-      }
-    } catch (err: any) {
+    const report = await runProcess(
+      pythonBin,
+      ['-m', 'pip', 'install', '--dry-run', '--no-deps', '--report', '-', '--quiet', '-r', reqPath],
+      { cwd: componentDir, timeoutMs: 60000 }
+    );
+    const failure = { success: false, allSatisfied: false, wouldInstall: [], hasConflict: false };
+    if (!report.success)
       return {
-        success: false,
-        allSatisfied: false,
-        wouldInstall: [],
-        error: err.message,
-        hasConflict: false,
+        ...failure,
+        error: report.stderr || 'pip resolution failed',
+        hasConflict: /conflict|ResolutionImpossible/i.test(report.stderr),
       };
+    try {
+      type Item = {
+        metadata: { name: string; version: string };
+        is_direct?: boolean;
+        download_info?: { url?: string; dir_info?: { editable?: boolean } };
+      };
+      const items: Item[] = JSON.parse(report.stdout).install;
+      const pending: string[] = [];
+      // pip can report even an installed editable project as a candidate. Verify its metadata.
+      for (const item of items) {
+        const { name, version } = item.metadata;
+        if (item.is_direct) {
+          const check = await runProcess(pythonBin, ['-m', 'pip', 'show', name], { cwd: componentDir });
+          if (
+            check.success &&
+            check.stdout.split(/\r?\n/).includes('Version: ' + version) &&
+            (!item.download_info?.dir_info?.editable ||
+              editableMatches(item.download_info.url, check.stdout))
+          )
+            continue;
+        }
+        pending.push(name);
+      }
+      return { success: true, allSatisfied: !pending.length, wouldInstall: pending, hasConflict: false };
+    } catch {
+      return { ...failure, error: 'Invalid pip report. Check that pip supports --report.' };
     }
   }
 
-  /**
-   * Check pip check for broken dependencies / conflicts
-   */
   static async checkPipCheck(pythonBin: string, componentDir: string): Promise<string[]> {
     if (!isRealExecutable(pythonBin)) {
       return [];
     }
 
     try {
-      const res = await runProcess(pythonBin, ['-m', 'pip', 'check'], { cwd: componentDir, timeoutMs: 5000 });
-      if (!res.success && res.stdout.trim()) {
-        return res.stdout
-          .split('\n')
-          .map(l => l.trim())
-          .filter(l => l && !l.toLowerCase().includes('no broken requirements'));
-      }
-    } catch {}
+      const res = await runProcess(pythonBin, ['-m', 'pip', 'check'], {
+        cwd: componentDir,
+        timeoutMs: 5000,
+      });
+      if (!res.success) return (res.stdout || res.stderr || 'pip check failed').trim().split(/\r?\n/);
+    } catch {
+      return ['pip check failed'];
+    }
     return [];
   }
 
@@ -453,7 +399,11 @@ export class DependencyValidator {
     pythonBin?: string
   ): Promise<DependencyCheckResult> {
     const venv = pythonBin
-      ? { dir: path.dirname(path.dirname(pythonBin)), pythonPath: pythonBin, venvName: path.basename(path.dirname(path.dirname(pythonBin))) }
+      ? {
+          dir: path.dirname(path.dirname(pythonBin)),
+          pythonPath: pythonBin,
+          venvName: path.basename(path.dirname(path.dirname(pythonBin))),
+        }
       : this.findVirtualEnv(componentDir);
 
     if (!venv) {
@@ -465,220 +415,86 @@ export class DependencyValidator {
       };
     }
 
-    const declaredReqs = parseDeclaredDependencies(componentDir, manifestFiles);
-    if (declaredReqs.length === 0) {
-      return {
-        satisfied: true,
-        missing: [],
-        conflicts: [],
-        details: 'No Python dependency manifests found',
-      };
+    const conflicts = await this.checkPipCheck(venv.pythonPath, componentDir);
+    const req = path.join(componentDir, 'requirements.txt');
+    let missing: string[] = [];
+    if (fileExists(req)) {
+      const report = await this.checkPipDryRun(venv.pythonPath, req, componentDir);
+      if (!report.success) conflicts.push(report.error || 'Could not verify requirements');
+      missing = report.wouldInstall;
+    } else {
+      const packages = await this.getInstalledPackagesFromPython(venv.pythonPath);
+      if (!packages) conflicts.push('Could not inspect installed packages');
+      const declared = parseDeclaredDependencies(componentDir, manifestFiles);
+      missing = declared
+        .filter(
+          (r) => !packages?.[r.normalizedName] || !checkSpecifier(packages[r.normalizedName], r.spec)
+        )
+        .map((r) => r.name);
     }
-
-    const conflicts: string[] = [];
-
-    // Check for conflicts using pip check
-    const pipConflicts = await this.checkPipCheck(venv.pythonPath, componentDir);
-    conflicts.push(...pipConflicts);
-
-    // Try pip install --dry-run on requirements.txt if present
-    const reqFile = manifestFiles.find(f => f === 'requirements.txt' || f.endsWith('requirements.txt')) || 'requirements.txt';
-    const reqFullPath = path.resolve(componentDir, reqFile);
-
-    if (fileExists(reqFullPath)) {
-      const dryRun = await this.checkPipDryRun(venv.pythonPath, reqFullPath, componentDir);
-      if (dryRun.hasConflict && dryRun.error) {
-        conflicts.push(dryRun.error.trim());
-      }
-      if (dryRun.success && dryRun.allSatisfied && conflicts.length === 0) {
-        return {
-          satisfied: true,
-          missing: [],
-          conflicts: [],
-          details: 'All dependencies satisfied (verified via pip dry-run)',
-        };
-      }
-      if (dryRun.wouldInstall.length > 0) {
-        return {
-          satisfied: false,
-          missing: dryRun.wouldInstall,
-          conflicts,
-          details: `Missing dependencies: ${dryRun.wouldInstall.join(', ')}`,
-        };
-      }
-    }
-
-    // Direct comparison with installed packages
-    let installedPackages = await this.getInstalledPackagesFromPython(venv.pythonPath);
-    if (!installedPackages || Object.keys(installedPackages).length === 0) {
-      installedPackages = this.getInstalledPackagesFromSitePackages(venv.dir);
-    }
-
-    const missing: string[] = [];
-    for (const req of declaredReqs) {
-      const installedVer = installedPackages[req.normalizedName];
-      if (!installedVer) {
-        missing.push(req.name);
-      } else if (req.spec && !checkSpecifier(installedVer, req.spec)) {
-        missing.push(`${req.name}${req.spec} (installed: ${installedVer})`);
-      }
-    }
-
-    if (missing.length === 0 && conflicts.length === 0) {
-      return {
-        satisfied: true,
-        missing: [],
-        conflicts: [],
-        details: `All dependencies satisfied in ${venv.venvName}`,
-      };
-    }
-
+    const satisfied = !missing.length && !conflicts.length;
     return {
-      satisfied: false,
+      satisfied,
       missing,
       conflicts,
-      details: missing.length > 0
-        ? `Missing dependencies: ${missing.join(', ')}`
-        : `Dependency conflicts detected: ${conflicts.join('; ')}`,
+      details: satisfied ? 'Python checks passed' : [...missing, ...conflicts].join(', '),
     };
   }
 
-  /**
-   * Synchronous validation method
-   */
   static validateComponent(component: ProjectComponent): ComponentDependencyStatus {
     const dir = component.absolutePath;
-
-    // Node.js project validation
-    if (component.manifestFiles.some(m => m.endsWith('package.json'))) {
-      const nodeModules = path.join(dir, 'node_modules');
-      if (!dirExists(nodeModules)) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: 'node_modules directory is missing',
-        };
-      }
-      return {
-        componentName: component.name,
-        isInstalled: true,
-        details: 'node_modules present',
-      };
-    }
-
-    // Python project validation
     if (component.primaryLanguage === 'python') {
       const venv = this.findVirtualEnv(dir);
-      if (!venv) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: 'Python virtual environment (.venv or venv) not found or incomplete',
-        };
-      }
-
-      const declaredReqs = parseDeclaredDependencies(dir, component.manifestFiles);
-      if (declaredReqs.length === 0) {
-        return {
-          componentName: component.name,
-          isInstalled: true,
-          details: `${venv.venvName} virtual environment present`,
-          virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
-        };
-      }
-
-      const installedPackages = this.getInstalledPackagesFromSitePackages(venv.dir);
-      if (Object.keys(installedPackages).length === 0) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: 'Virtual environment present but no site-packages found',
-          virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
-        };
-      }
-
-      const missing: string[] = [];
-      for (const req of declaredReqs) {
-        const installedVer = installedPackages[req.normalizedName];
-        if (!installedVer) {
-          missing.push(req.name);
-        } else if (req.spec && !checkSpecifier(installedVer, req.spec)) {
-          missing.push(`${req.name}${req.spec}`);
-        }
-      }
-
-      if (missing.length > 0) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: `Missing dependencies: ${missing.join(', ')}`,
-          virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
-          missingDependencies: missing,
-        };
-      }
-
+      const ready = this.inspectPython(
+        dir,
+        component.manifestFiles.map((f) => path.basename(f)),
+        venv
+      ).satisfied;
       return {
         componentName: component.name,
-        isInstalled: true,
-        details: `${venv.venvName} virtual environment present and all dependencies satisfied`,
-        virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
+        isInstalled: ready,
+        details: ready ? 'Python metadata matches' : 'Verify Python dependencies',
+        virtualEnv: { exists: !!venv, path: venv?.dir, pythonPath: venv?.pythonPath },
       };
     }
-
+    const missing = component.manifestFiles.some((f) => f.endsWith('package.json'))
+      ? nodeIssues(dir, component.workspaceRoot || dir, false, component.primaryPackageManager)
+      : [];
     return {
       componentName: component.name,
-      isInstalled: true,
-      details: 'No dependency validation required',
+      isInstalled: !missing.length,
+      missingDependencies: missing,
+      details: missing.join(', ') || 'No missing direct dependencies',
     };
   }
 
-  /**
-   * Asynchronous validation method
-   */
   static async validateComponentAsync(component: ProjectComponent): Promise<ComponentDependencyStatus> {
     const dir = component.absolutePath;
 
-    if (component.manifestFiles.some(m => m.endsWith('package.json'))) {
-      const nodeModules = path.join(dir, 'node_modules');
-      if (!dirExists(nodeModules)) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: 'node_modules directory is missing',
-        };
-      }
+    if (component.primaryLanguage !== 'python') return this.validateComponent(component);
+    const venv = this.findVirtualEnv(dir);
+    if (!venv) {
       return {
         componentName: component.name,
-        isInstalled: true,
-        details: 'node_modules present',
+        isInstalled: false,
+        details: 'Python virtual environment (.venv or venv) not found or incomplete',
       };
     }
 
-    if (component.primaryLanguage === 'python') {
-      const venv = this.findVirtualEnv(dir);
-      if (!venv) {
-        return {
-          componentName: component.name,
-          isInstalled: false,
-          details: 'Python virtual environment (.venv or venv) not found or incomplete',
-        };
-      }
-
-      const res = await this.checkPythonDependencies(dir, component.manifestFiles, venv.pythonPath);
-      return {
-        componentName: component.name,
-        isInstalled: res.satisfied,
-        details: res.details,
-        virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
-        missingDependencies: res.missing,
-        dependencyConflicts: res.conflicts,
-      };
-    }
-
+    const res = await this.checkPythonDependencies(dir, component.manifestFiles, venv.pythonPath);
     return {
       componentName: component.name,
-      isInstalled: true,
-      details: 'No dependency validation required',
+      isInstalled: res.satisfied,
+      details: res.details,
+      virtualEnv: { exists: true, path: venv.dir, pythonPath: venv.pythonPath },
+      missingDependencies: res.missing,
+      dependencyConflicts: res.conflicts,
     };
   }
+}
+
+function editableMatches(url: string | undefined, output: string) {
+  const location = output.match(/^Editable project location: (.+)$/m)?.[1]?.trim();
+  if (!location) return false;
+  return !url?.startsWith('file:') || path.relative(fileURLToPath(url), location) === '';
 }

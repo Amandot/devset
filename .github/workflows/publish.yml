@@ -6,7 +6,27 @@ on:
   workflow_dispatch:
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  prepare:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check release version
+        if: github.event_name == 'release'
+        run: node -e "if(process.env.GITHUB_REF_NAME.replace(/^v/,'') !== require('./package.json').version) process.exit(1)"
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: dist/
   publish-npm:
+    needs: prepare
     name: Publish to npm
     runs-on: ubuntu-latest
     permissions:
@@ -16,13 +36,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install -g npm@latest
-      - run: npm ci
-      - run: npm run build
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: distribution
+          path: dist
       - run: npm publish --provenance --access public --ignore-scripts
 
   publish-github:
+    needs: prepare
     name: Publish to GitHub Packages
     runs-on: ubuntu-latest
     permissions:
@@ -32,12 +54,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: 'https://npm.pkg.github.com'
           scope: '@amandot'
-      - run: npm ci
-      - run: npm run build
-      - run: npm pkg set name=devset
-      - run: npm publish --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: distribution
+          path: dist
+      - run: npm pkg set name=@amandot/devset
+      - run: npm publish --ignore-scripts --registry=https://npm.pkg.github.com
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

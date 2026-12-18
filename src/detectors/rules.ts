@@ -28,7 +28,12 @@ export const LANGUAGE_RULES: TechnologyDetectionRule[] = [
       { pathPattern: '**/*.tsx', weight: 12, description: 'TSX source files' },
     ],
     dependencyRules: [
-      { packageJsonField: 'devDependencies', packages: ['typescript', '@types/node'], weight: 15, description: 'TypeScript dependency' },
+      {
+        packageJsonField: 'devDependencies',
+        packages: ['typescript', '@types/node'],
+        weight: 15,
+        description: 'TypeScript dependency',
+      },
     ],
   },
   {
@@ -40,7 +45,11 @@ export const LANGUAGE_RULES: TechnologyDetectionRule[] = [
     minScoreForPossible: 8,
     fileRules: [
       { pathPattern: 'requirements.txt', weight: 15, description: 'requirements.txt dependency file' },
-      { pathPattern: 'pyproject.toml', weight: 15, description: 'pyproject.toml modern Python configuration' },
+      {
+        pathPattern: 'pyproject.toml',
+        weight: 15,
+        description: 'pyproject.toml modern Python configuration',
+      },
       { pathPattern: 'Pipfile', weight: 15, description: 'Pipfile dependency declaration' },
       { pathPattern: 'setup.py', weight: 15, description: 'setup.py build configuration' },
       { pathPattern: 'setup.cfg', weight: 12, description: 'setup.cfg configuration' },
@@ -141,6 +150,22 @@ export const LANGUAGE_RULES: TechnologyDetectionRule[] = [
       { pathPattern: '**/*.dart', weight: 10, description: 'Dart source files' },
     ],
   },
+  {
+    id: 'elixir',
+    name: 'Elixir',
+    category: 'language',
+    threshold: 15,
+    minScoreForPossible: 10,
+    fileRules: [{ pathPattern: 'mix.exs', weight: 25, description: 'Mix manifest' }],
+  },
+  {
+    id: 'swift',
+    name: 'Swift',
+    category: 'language',
+    threshold: 15,
+    minScoreForPossible: 10,
+    fileRules: [{ pathPattern: 'Package.swift', weight: 25, description: 'Swift package' }],
+  },
 ];
 
 export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
@@ -185,9 +210,7 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
       { pathPattern: 'vite.config.ts', weight: 25, description: 'vite.config.ts configuration' },
       { pathPattern: 'vite.config.mjs', weight: 25, description: 'vite.config.mjs configuration' },
     ],
-    dependencyRules: [
-      { packages: ['vite'], weight: 25, description: 'Vite dependency' },
-    ],
+    dependencyRules: [{ packages: ['vite'], weight: 25, description: 'Vite dependency' }],
   },
   {
     id: 'vue',
@@ -195,12 +218,8 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     category: 'framework',
     threshold: 15,
     minScoreForPossible: 8,
-    dependencyRules: [
-      { packages: ['vue'], weight: 25, description: 'Vue dependency' },
-    ],
-    fileRules: [
-      { pathPattern: '**/*.vue', weight: 15, description: 'Vue Single-File Components' },
-    ],
+    dependencyRules: [{ packages: ['vue'], weight: 25, description: 'Vue dependency' }],
+    fileRules: [{ pathPattern: '**/*.vue', weight: 15, description: 'Vue Single-File Components' }],
   },
   {
     id: 'svelte',
@@ -222,9 +241,7 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     category: 'framework',
     threshold: 20,
     minScoreForPossible: 10,
-    fileRules: [
-      { pathPattern: 'angular.json', weight: 30, description: 'angular.json configuration' },
-    ],
+    fileRules: [{ pathPattern: 'angular.json', weight: 30, description: 'angular.json configuration' }],
     dependencyRules: [
       { packages: ['@angular/core'], weight: 25, description: 'Angular core dependency' },
     ],
@@ -236,9 +253,7 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     category: 'framework',
     threshold: 15,
     minScoreForPossible: 8,
-    dependencyRules: [
-      { packages: ['express'], weight: 25, description: 'Express dependency' },
-    ],
+    dependencyRules: [{ packages: ['express'], weight: 25, description: 'Express dependency' }],
   },
   {
     id: 'nestjs',
@@ -259,9 +274,7 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     category: 'framework',
     threshold: 15,
     minScoreForPossible: 8,
-    dependencyRules: [
-      { packages: ['fastify'], weight: 25, description: 'Fastify dependency' },
-    ],
+    dependencyRules: [{ packages: ['fastify'], weight: 25, description: 'Fastify dependency' }],
   },
   // Python Frameworks
   {
@@ -270,12 +283,20 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     category: 'framework',
     threshold: 20,
     minScoreForPossible: 10,
-    fileRules: [
-      { pathPattern: 'manage.py', weight: 25, description: 'manage.py Django entry script' },
-    ],
+    fileRules: [{ pathPattern: 'manage.py', weight: 25, description: 'manage.py Django entry script' }],
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /django/i, weight: 20, description: 'django in requirements.txt' },
-      { filePattern: 'pyproject.toml', pattern: /django/i, weight: 20, description: 'django in pyproject.toml' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /django/i,
+        weight: 20,
+        description: 'django in requirements.txt',
+      },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /django/i,
+        weight: 20,
+        description: 'django in pyproject.toml',
+      },
     ],
   },
   {
@@ -285,9 +306,24 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     threshold: 15,
     minScoreForPossible: 8,
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /flask/i, weight: 20, description: 'flask in requirements.txt' },
-      { filePattern: 'pyproject.toml', pattern: /flask/i, weight: 20, description: 'flask in pyproject.toml' },
-      { filePattern: '**/*.py', pattern: /from\s+flask\s+import|import\s+flask/, weight: 15, description: 'Flask import in python source' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /flask/i,
+        weight: 20,
+        description: 'flask in requirements.txt',
+      },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /flask/i,
+        weight: 20,
+        description: 'flask in pyproject.toml',
+      },
+      {
+        filePattern: '**/*.py',
+        pattern: /from\s+flask\s+import|import\s+flask/,
+        weight: 15,
+        description: 'Flask import in python source',
+      },
     ],
   },
   {
@@ -297,9 +333,24 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     threshold: 15,
     minScoreForPossible: 8,
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /fastapi/i, weight: 20, description: 'fastapi in requirements.txt' },
-      { filePattern: 'pyproject.toml', pattern: /fastapi/i, weight: 20, description: 'fastapi in pyproject.toml' },
-      { filePattern: '**/*.py', pattern: /from\s+fastapi\s+import|import\s+fastapi/, weight: 15, description: 'FastAPI import in python source' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /fastapi/i,
+        weight: 20,
+        description: 'fastapi in requirements.txt',
+      },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /fastapi/i,
+        weight: 20,
+        description: 'fastapi in pyproject.toml',
+      },
+      {
+        filePattern: '**/*.py',
+        pattern: /from\s+fastapi\s+import|import\s+fastapi/,
+        weight: 15,
+        description: 'FastAPI import in python source',
+      },
     ],
   },
   {
@@ -309,8 +360,18 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     threshold: 15,
     minScoreForPossible: 8,
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /streamlit/i, weight: 20, description: 'streamlit in requirements.txt' },
-      { filePattern: 'pyproject.toml', pattern: /streamlit/i, weight: 20, description: 'streamlit in pyproject.toml' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /streamlit/i,
+        weight: 20,
+        description: 'streamlit in requirements.txt',
+      },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /streamlit/i,
+        weight: 20,
+        description: 'streamlit in pyproject.toml',
+      },
     ],
   },
   // Java Frameworks
@@ -321,8 +382,18 @@ export const FRAMEWORK_RULES: TechnologyDetectionRule[] = [
     threshold: 20,
     minScoreForPossible: 10,
     contentRules: [
-      { filePattern: 'pom.xml', pattern: /spring-boot/i, weight: 25, description: 'spring-boot in pom.xml' },
-      { filePattern: 'build.gradle', pattern: /spring-boot/i, weight: 25, description: 'spring-boot in build.gradle' },
+      {
+        filePattern: 'pom.xml',
+        pattern: /spring-boot/i,
+        weight: 25,
+        description: 'spring-boot in pom.xml',
+      },
+      {
+        filePattern: 'build.gradle',
+        pattern: /spring-boot/i,
+        weight: 25,
+        description: 'spring-boot in build.gradle',
+      },
     ],
   },
 ];
@@ -337,7 +408,11 @@ export const PACKAGE_MANAGER_RULES: TechnologyDetectionRule[] = [
     minScoreForPossible: 8,
     fileRules: [
       { pathPattern: 'package-lock.json', weight: 30, description: 'package-lock.json lockfile' },
-      { pathPattern: 'package.json', weight: 10, description: 'package.json without lockfile defaults to npm' },
+      {
+        pathPattern: 'package.json',
+        weight: 10,
+        description: 'package.json without lockfile defaults to npm',
+      },
     ],
   },
   {
@@ -362,7 +437,11 @@ export const PACKAGE_MANAGER_RULES: TechnologyDetectionRule[] = [
     minScoreForPossible: 10,
     fileRules: [
       { pathPattern: 'pnpm-lock.yaml', weight: 30, description: 'pnpm-lock.yaml lockfile' },
-      { pathPattern: 'pnpm-workspace.yaml', weight: 25, description: 'pnpm-workspace.yaml configuration' },
+      {
+        pathPattern: 'pnpm-workspace.yaml',
+        weight: 25,
+        description: 'pnpm-workspace.yaml configuration',
+      },
     ],
   },
   {
@@ -385,9 +464,7 @@ export const PACKAGE_MANAGER_RULES: TechnologyDetectionRule[] = [
     packageManager: 'pip',
     threshold: 15,
     minScoreForPossible: 8,
-    fileRules: [
-      { pathPattern: 'requirements.txt', weight: 25, description: 'requirements.txt file' },
-    ],
+    fileRules: [{ pathPattern: 'requirements.txt', weight: 25, description: 'requirements.txt file' }],
   },
   {
     id: 'poetry',
@@ -396,11 +473,14 @@ export const PACKAGE_MANAGER_RULES: TechnologyDetectionRule[] = [
     packageManager: 'poetry',
     threshold: 20,
     minScoreForPossible: 10,
-    fileRules: [
-      { pathPattern: 'poetry.lock', weight: 30, description: 'poetry.lock file' },
-    ],
+    fileRules: [{ pathPattern: 'poetry.lock', weight: 30, description: 'poetry.lock file' }],
     contentRules: [
-      { filePattern: 'pyproject.toml', pattern: /\[tool\.poetry\]/i, weight: 25, description: 'tool.poetry in pyproject.toml' },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /\[tool\.poetry\]/i,
+        weight: 25,
+        description: 'tool.poetry in pyproject.toml',
+      },
     ],
   },
   {
@@ -422,11 +502,14 @@ export const PACKAGE_MANAGER_RULES: TechnologyDetectionRule[] = [
     packageManager: 'uv',
     threshold: 20,
     minScoreForPossible: 10,
-    fileRules: [
-      { pathPattern: 'uv.lock', weight: 30, description: 'uv.lock lockfile' },
-    ],
+    fileRules: [{ pathPattern: 'uv.lock', weight: 30, description: 'uv.lock lockfile' }],
     contentRules: [
-      { filePattern: 'pyproject.toml', pattern: /\[tool\.uv\]/i, weight: 25, description: 'tool.uv in pyproject.toml' },
+      {
+        filePattern: 'pyproject.toml',
+        pattern: /\[tool\.uv\]/i,
+        weight: 25,
+        description: 'tool.uv in pyproject.toml',
+      },
     ],
   },
   {
@@ -505,12 +588,8 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     category: 'database',
     threshold: 15,
     minScoreForPossible: 8,
-    fileRules: [
-      { pathPattern: '.sequelizerc', weight: 30, description: '.sequelizerc configuration' },
-    ],
-    dependencyRules: [
-      { packages: ['sequelize'], weight: 25, description: 'sequelize dependency' },
-    ],
+    fileRules: [{ pathPattern: '.sequelizerc', weight: 30, description: '.sequelizerc configuration' }],
+    dependencyRules: [{ packages: ['sequelize'], weight: 25, description: 'sequelize dependency' }],
   },
   {
     id: 'mongoose',
@@ -519,7 +598,7 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     threshold: 15,
     minScoreForPossible: 8,
     dependencyRules: [
-      { packages: ['mongoose'], weight: 25, description: 'mongoose dependency' },
+      { packages: ['mongoose', 'mongodb'], weight: 25, description: 'mongoose dependency' },
     ],
   },
   {
@@ -532,8 +611,18 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
       { packages: ['pg', 'pg-promise', 'postgres'], weight: 20, description: 'Node PostgreSQL client' },
     ],
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /psycopg2|asyncpg/i, weight: 20, description: 'Python PostgreSQL driver' },
-      { filePattern: '.env.example', pattern: /postgres(ql)?:\/\//i, weight: 15, description: 'Postgres connection string in .env.example' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /psycopg|asyncpg|pg8000/i,
+        weight: 20,
+        description: 'Python PostgreSQL driver',
+      },
+      {
+        filePattern: '.env.example',
+        pattern: /postgres(ql)?:\/\//i,
+        weight: 15,
+        description: 'Postgres connection string in .env.example',
+      },
     ],
   },
   {
@@ -542,11 +631,14 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     category: 'database',
     threshold: 15,
     minScoreForPossible: 8,
-    dependencyRules: [
-      { packages: ['mysql', 'mysql2'], weight: 20, description: 'Node MySQL client' },
-    ],
+    dependencyRules: [{ packages: ['mysql', 'mysql2'], weight: 20, description: 'Node MySQL client' }],
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /mysqlclient|pymysql/i, weight: 20, description: 'Python MySQL driver' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /mysqlclient|pymysql/i,
+        weight: 20,
+        description: 'Python MySQL driver',
+      },
     ],
   },
   {
@@ -558,7 +650,7 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     fileRules: [
       { pathPattern: '**/*.sqlite', weight: 25, description: 'SQLite database file' },
       { pathPattern: '**/*.sqlite3', weight: 25, description: 'SQLite3 database file' },
-      { pathPattern: '**/*.db', weight: 15, description: 'Database file' },
+      { pathPattern: '**/*.db', weight: 8, description: 'Database file' },
     ],
     dependencyRules: [
       { packages: ['sqlite3', 'better-sqlite3'], weight: 20, description: 'Node SQLite driver' },
@@ -570,11 +662,14 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     category: 'database',
     threshold: 15,
     minScoreForPossible: 8,
-    dependencyRules: [
-      { packages: ['redis', 'ioredis'], weight: 25, description: 'Node Redis client' },
-    ],
+    dependencyRules: [{ packages: ['redis', 'ioredis'], weight: 25, description: 'Node Redis client' }],
     contentRules: [
-      { filePattern: 'requirements.txt', pattern: /redis/i, weight: 20, description: 'Python redis package' },
+      {
+        filePattern: 'requirements.txt',
+        pattern: /redis/i,
+        weight: 20,
+        description: 'Python redis package',
+      },
     ],
   },
   {
@@ -583,8 +678,6 @@ export const DATABASE_RULES: TechnologyDetectionRule[] = [
     category: 'database',
     threshold: 20,
     minScoreForPossible: 10,
-    fileRules: [
-      { pathPattern: 'alembic.ini', weight: 30, description: 'alembic.ini configuration' },
-    ],
+    fileRules: [{ pathPattern: 'alembic.ini', weight: 30, description: 'alembic.ini configuration' }],
   },
 ];

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { track } from '../utils/artifacts.js';
 import path from 'node:path';
 import { z } from 'zod';
 import type { ComponentService } from '../types/project.js';
@@ -6,6 +8,10 @@ import { logger } from '../utils/logger.js';
 import { PACKAGE_VERSION } from '../utils/version.js';
 
 const ALLOWED_SERVICE_COMMANDS = new Set([
+  'poetry',
+  'pipenv',
+  'uv',
+  'conda',
   'npm',
   'yarn',
   'pnpm',
@@ -35,21 +41,35 @@ const BLOCKED_ENV_KEYS = new Set([
 
 const ComponentServiceSchema = z.object({
   name: z.string().min(1).max(100),
-  command: z.string().refine(cmd => ALLOWED_SERVICE_COMMANDS.has(cmd.toLowerCase()), {
+  command: z.string().refine((cmd) => ALLOWED_SERVICE_COMMANDS.has(cmd.toLowerCase()), {
     message: 'Disallowed service command in devset.config.json',
   }),
   args: z
-    .array(z.string().refine(a => !/[&\r\n\0|;><`^%]/.test(a), { message: 'Unsafe characters in service args' }))
+    .array(
+      z
+        .string()
+        .refine((a) => !/[&\r\n\0|;><`^%]/.test(a), { message: 'Unsafe characters in service args' })
+    )
     .max(32)
     .optional(),
-  directory: z.string().min(1).refine(d => !path.isAbsolute(d) && !d.split(/[\\/]/).includes('..'), {
-    message: 'Service directory must be a relative path within the project root',
-  }),
+  directory: z
+    .string()
+    .min(1)
+    .refine((d) => !path.isAbsolute(d) && !d.split(/[\\/]/).includes('..'), {
+      message: 'Service directory must be a relative path within the project root',
+    }),
+  dependsOn: z.array(z.string().min(1)).optional(),
+  healthPath: z
+    .string()
+    .regex(/^\/[\x21-\x7e]*$/)
+    .optional(),
+  startupTimeoutMs: z.number().int().positive().max(600000).optional(),
+  restartLimit: z.number().int().min(0).max(10).optional(),
   port: z.number().int().min(1).max(65535).optional(),
   framework: z.string().max(64).optional(),
   env: z
     .record(z.string(), z.string())
-    .transform(env => {
+    .transform((env) => {
       const sanitized: Record<string, string> = {};
       for (const [k, v] of Object.entries(env)) {
         if (!BLOCKED_ENV_KEYS.has(k.toUpperCase())) {
@@ -64,7 +84,9 @@ const ComponentServiceSchema = z.object({
 const DevSetConfigSchema = z.object({
   version: z.string(),
   projectName: z.string(),
-  services: z.array(ComponentServiceSchema).max(32),
+  services: z
+    .array(ComponentServiceSchema.refine((s) => !s.healthPath || !!s.port, 'healthPath requires port'))
+    .max(512),
 });
 
 export interface DevSetConfigFile {
@@ -76,18 +98,17 @@ export interface DevSetConfigFile {
 export class ServiceRunner {
   static readonly CONFIG_FILE = 'devset.config.json';
 
-  static saveConfig(
-    projectRoot: string,
-    projectName: string,
-    services: ComponentService[]
-  ): boolean {
+  static saveConfig(projectRoot: string, projectName: string, services: ComponentService[]): boolean {
     const configPath = path.join(projectRoot, this.CONFIG_FILE);
     const data: DevSetConfigFile = {
       version: PACKAGE_VERSION,
       projectName,
       services,
     };
-    return writeFileSafe(configPath, JSON.stringify(data, null, 2));
+    if (fs.existsSync(configPath) || !DevSetConfigSchema.safeParse(data).success) return false;
+    fs.writeFileSync(configPath, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+    track(projectRoot, configPath);
+    return true;
   }
 
   static loadConfig(projectRoot: string): DevSetConfigFile | null {
@@ -98,7 +119,7 @@ export class ServiceRunner {
     const parsed = DevSetConfigSchema.safeParse(raw);
     if (!parsed.success) {
       logger.warn(
-        `Ignoring invalid or unsafe ${this.CONFIG_FILE}: ${parsed.error.issues.map(i => i.message).join('; ')}`
+        `Ignoring invalid or unsafe ${this.CONFIG_FILE}: ${parsed.error.issues.map((i) => i.message).join('; ')}`
       );
       return null;
     }
@@ -108,15 +129,15 @@ export class ServiceRunner {
   static hasDevAllScript(projectRoot: string): boolean {
     const pkgPath = path.join(projectRoot, 'package.json');
     if (!fileExists(pkgPath)) return false;
-    const pkg = readJsonSafe<any>(pkgPath);
-    return Boolean(pkg?.scripts?.['dev:all']);
+    const pkg = readJsonSafe<{ scripts?: Record<string, string> }>(pkgPath);
+    return /^npx devset(?:@[\d.]+)? run$/.test(pkg?.scripts?.['dev:all'] || '');
   }
 
   static addScriptToPackageJson(projectRoot: string): boolean {
     const pkgPath = path.join(projectRoot, 'package.json');
     if (!fileExists(pkgPath)) return false;
 
-    const pkg = readJsonSafe<any>(pkgPath);
+    const pkg = readJsonSafe<{ scripts?: Record<string, string> }>(pkgPath);
     if (!pkg) return false;
 
     pkg.scripts = pkg.scripts || {};
@@ -125,10 +146,10 @@ export class ServiceRunner {
       return true;
     }
 
-    pkg.scripts['dev:all'] = 'npx devset run';
+    pkg.scripts['dev:all'] = 'npx devset@' + PACKAGE_VERSION + ' run';
     const saved = writeFileSafe(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
     if (saved) {
-      logger.success('Added "dev:all": "npx devset run" to package.json');
+      logger.success('Added dev:all to package.json');
     }
     return saved;
   }

@@ -10,10 +10,12 @@ export class DatabaseDetector {
     files: ScannedFile[]
   ): { technologies: DetectedTechnology[]; hasDatabase: boolean } {
     const results: DetectedTechnology[] = [];
-    const fileNames = new Set(files.map(f => f.fileName));
 
     const pkgPath = path.join(componentDir, 'package.json');
-    const pkgJson = readJsonSafe<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(pkgPath);
+    const pkgJson = readJsonSafe<{
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>(pkgPath);
     const allDeps = {
       ...(pkgJson?.dependencies || {}),
       ...(pkgJson?.devDependencies || {}),
@@ -34,7 +36,7 @@ export class DatabaseDetector {
         for (const fileRule of rule.fileRules) {
           if (fileRule.pathPattern.startsWith('**/')) {
             const extOrName = fileRule.pathPattern.replace('**/', '');
-            const matchCount = files.filter(f =>
+            const matchCount = files.filter((f) =>
               extOrName.startsWith('*.')
                 ? f.extension === extOrName.replace('*', '')
                 : f.fileName === extOrName
@@ -50,7 +52,7 @@ export class DatabaseDetector {
           } else {
             // Relative match in component or subfolder
             const hasExact = files.some(
-              f => f.fileName === fileRule.pathPattern || f.relativePath.endsWith(fileRule.pathPattern)
+              (f) => f.fileName === fileRule.pathPattern || f.relativePath.endsWith(fileRule.pathPattern)
             );
             if (hasExact) {
               score += fileRule.weight;
@@ -67,7 +69,7 @@ export class DatabaseDetector {
       // Dependency rules
       if (rule.dependencyRules && pkgJson) {
         for (const depRule of rule.dependencyRules) {
-          const matched = (depRule.packages || []).filter(pkg => allDeps[pkg]);
+          const matched = (depRule.packages || []).filter((pkg) => allDeps[pkg]);
           if (matched.length > 0) {
             score += depRule.weight;
             evidence.push({
@@ -82,9 +84,10 @@ export class DatabaseDetector {
       // Content rules
       if (rule.contentRules) {
         for (const contentRule of rule.contentRules) {
-          const reg = typeof contentRule.pattern === 'string'
-            ? new RegExp(contentRule.pattern, 'i')
-            : contentRule.pattern;
+          const reg =
+            typeof contentRule.pattern === 'string'
+              ? new RegExp(contentRule.pattern, 'i')
+              : contentRule.pattern;
 
           if (contentRule.filePattern === 'requirements.txt' && reqContent && reg.test(reqContent)) {
             score += contentRule.weight;
@@ -93,7 +96,11 @@ export class DatabaseDetector {
               weight: contentRule.weight,
               description: contentRule.description,
             });
-          } else if (contentRule.filePattern === '.env.example' && envExampleContent && reg.test(envExampleContent)) {
+          } else if (
+            contentRule.filePattern === '.env.example' &&
+            envExampleContent &&
+            reg.test(envExampleContent)
+          ) {
             score += contentRule.weight;
             evidence.push({
               source: '.env.example connection indicator',

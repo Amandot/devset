@@ -17,6 +17,7 @@ export * from './analyzers/dependency-analyzer.js';
 export * from './analyzers/structure-analyzer.js';
 
 export * from './validators/runtime-validator.js';
+export * from './validators/connectivity.js';
 export * from './validators/dependency-validator.js';
 export * from './validators/environment-validator.js';
 

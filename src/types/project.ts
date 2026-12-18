@@ -1,11 +1,5 @@
 export type ProjectType =
-  | 'frontend'
-  | 'backend'
-  | 'fullstack'
-  | 'monorepo'
-  | 'library'
-  | 'microservice'
-  | 'unknown';
+  'frontend' | 'backend' | 'fullstack' | 'monorepo' | 'library' | 'microservice' | 'unknown';
 
 export type SupportedLanguage =
   | 'javascript'
@@ -59,6 +53,10 @@ export interface ComponentService {
   args?: string[];
   directory: string;
   port?: number;
+  dependsOn?: string[];
+  healthPath?: string;
+  startupTimeoutMs?: number;
+  restartLimit?: number;
   env?: Record<string, string>;
   framework?: string;
 }
@@ -76,6 +74,9 @@ export interface ProjectComponent {
   primaryPackageManager?: SupportedPackageManager;
   primaryLanguage?: SupportedLanguage;
   primaryFramework?: string;
+  hasBuild?: boolean;
+  workspaceRoot?: string;
+  localDependencies?: string[];
   installCommand?: string;
   runCommands: ComponentService[];
   manifestFiles: string[];
@@ -123,6 +124,7 @@ export interface ProjectAnalysis {
   docker: DockerAnalysis;
   warnings: string[];
   unsupportedEcosystems: string[];
+  errors?: string[];
   stats: {
     scannedFiles: number;
     scannedDirectories: number;
