@@ -1,3 +1,4 @@
+import nodeInstalls from './node-install.json' with { type: 'json' };
 import path from 'node:path';
 import type { ScannedFile } from '../scanner/file-scanner.js';
 import type {
@@ -104,18 +105,9 @@ export class PackageManagerDetector {
     results.sort((a, b) => b.score - a.score);
 
     // Check for lockfile conflict in JS ecosystem
-    const nodeLocks = [
-      { name: 'npm', file: 'package-lock.json' },
-      { name: 'yarn', file: 'yarn.lock' },
-      { name: 'pnpm', file: 'pnpm-lock.yaml' },
-      { name: 'bun', file: 'bun.lockb' },
-      { name: 'bun', file: 'bun.lock' },
-    ].filter((l) => fileNames.has(l.file));
-
-    const distinctNodeManagers = Array.from(
-      new Set(nodeLocks.map((l) => l.name))
-    ) as SupportedPackageManager[];
-    const hasConflict = distinctNodeManagers.length > 1;
+    const distinctNodeManagers = nodeInstalls
+      .filter((rule) => rule.files.some((file) => fileNames.has(file)))
+      .map((rule) => rule.manager as SupportedPackageManager);
 
     // Resolve primary package manager
     let primary: SupportedPackageManager | undefined;
@@ -137,33 +129,29 @@ export class PackageManagerDetector {
     // Determine deterministic install command
     if (!primary && fileNames.has('pyproject.toml')) primary = 'pip';
     const declared = pkgJson?.packageManager?.split('@')[0] as SupportedPackageManager | undefined;
-    if (fileNames.has('package.json') && declared && ['npm', 'pnpm', 'yarn', 'bun'].includes(declared)) {
+    if (
+      fileNames.has('package.json') &&
+      declared &&
+      nodeInstalls.some((rule) => rule.manager === declared)
+    ) {
       primary = declared;
       if (distinctNodeManagers.length && !distinctNodeManagers.includes(declared))
         distinctNodeManagers.push(declared);
     }
     let installCommand: string | undefined;
-    if (primary === 'npm') {
-      installCommand = fileNames.has('package-lock.json') ? 'npm ci' : 'npm install';
-    } else if (primary === 'yarn') {
-      const modern =
-        fileNames.has('.yarnrc.yml') || /^yarn@(?:[2-9]|\d{2,})\./.test(pkgJson?.packageManager || '');
-      installCommand = fileNames.has('yarn.lock')
-        ? modern
-          ? 'yarn install --immutable'
-          : 'yarn install --frozen-lockfile'
-        : 'yarn install';
-    } else if (primary === 'pnpm') {
-      installCommand = fileNames.has('pnpm-lock.yaml')
-        ? 'pnpm install --frozen-lockfile'
-        : 'pnpm install';
-    } else if (primary === 'bun') {
-      installCommand =
-        fileNames.has('bun.lockb') || fileNames.has('bun.lock')
-          ? 'bun install --frozen-lockfile'
-          : 'bun install';
+    const nodeRule = nodeInstalls.find((rule) => rule.manager === primary);
+    if (nodeRule) {
+      const locked = nodeRule.files.some((file) => fileNames.has(file));
+      installCommand = locked ? nodeRule.locked : nodeRule.install;
+      if (
+        primary === 'yarn' &&
+        locked &&
+        (fileNames.has('.yarnrc.yml') || /^yarn@(?:[2-9]|\d{2,})\./.test(pkgJson?.packageManager || ''))
+      )
+        installCommand = 'yarn install --immutable';
       // Bun's hoisted linker can fail with EPERM on Windows for local directories.
       if (
+        primary === 'bun' &&
         process.platform === 'win32' &&
         Object.values({ ...pkgJson?.dependencies, ...pkgJson?.devDependencies }).some(
           (spec) =>
@@ -207,7 +195,7 @@ export class PackageManagerDetector {
       technologies: results,
       primary,
       installCommand,
-      hasConflict: hasConflict || distinctNodeManagers.length > 1,
+      hasConflict: distinctNodeManagers.length > 1,
       conflictingManagers: distinctNodeManagers.length > 1 ? distinctNodeManagers : undefined,
       lockfiles: lockfilesFound,
     };

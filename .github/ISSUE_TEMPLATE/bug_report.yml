@@ -1,0 +1,45 @@
+name: Bug report
+description: Run devset --version. State whether you used npx, a global installation or a local build.
+title: "[Bug report] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Never share tokens, .env contents or private logs.
+        For sensitive reports follow [SECURITY.md](https://github.com/Amandot/devset/blob/main/SECURITY.md).
+  - type: input
+    id: devset-version
+    attributes:
+      label: DevSet version
+      description: Run devset --version. State whether you used npx, a global installation or a local build.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, shell, Node version and relevant package manager versions.
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Give minimal steps and a public example or a synthetic directory tree.
+    validations:
+      required: true
+  - type: textarea
+    id: expected-result
+    attributes:
+      label: Expected result
+      description: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual-result
+    attributes:
+      label: Actual result
+      description: What happened instead? Include only redacted output.
+    validations:
+      required: true

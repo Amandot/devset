@@ -50,9 +50,11 @@
     "prepublishOnly": "npm run check",
     "format": "prettier --write src tests",
     "lint": "prettier --check src tests && tsc --noEmit --noUnusedLocals --noUnusedParameters",
-    "check": "npm run typecheck && npm run lint && npm run build && npm test && npm run smoke",
+    "check": "npm run check:community && npm run typecheck && npm run lint && npm run build && npm test && npm run smoke",
     "smoke": "node scripts/smoke.mjs",
     "benchmark": "node scripts/benchmark.mjs",
+    "sync:site": "node scripts/sync-site.mjs",
+    "check:community": "node scripts/sync-site.mjs --check && node scripts/check-community.mjs",
     "test:browser": "node scripts/browser.mjs"
   },
   "engines": {

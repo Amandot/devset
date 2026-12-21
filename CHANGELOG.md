@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Contributor guides, issue forms, offline repository settings previews and shared lockfile rules for the CLI and website.
+
+### Changed
+- Service detection distinguishes inferred framework ports from configured ports. A backend using Vite only as tooling no longer reserves the frontend port.
+
 ### Fixed
 - **Install Script Safety (`--ignore-scripts`)**: Added global `--ignore-scripts` flag for `npm`, `yarn`, `pnpm`, and `bun`, added setup warnings for project `preinstall`/`install`/`postinstall` scripts, and clarified documentation/website copy.
 - **Website Simulator Confirmation Guard**: Added `[hidden]` CSS rule and `awaitingConfirm` state guard so Yes/No buttons hide cleanly and cannot trigger duplicate or post-abort runs.

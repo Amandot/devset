@@ -1,5 +1,13 @@
 # DevSet
 
+[![npm version](https://img.shields.io/npm/v/devset)](https://www.npmjs.com/package/devset)
+[![Weekly downloads](https://img.shields.io/npm/dw/devset)](https://www.npmjs.com/package/devset)
+[![Verify](https://github.com/Amandot/devset/actions/workflows/ci.yml/badge.svg)](https://github.com/Amandot/devset/actions/workflows/ci.yml)
+[![GitHub stars](https://img.shields.io/github/stars/Amandot/devset)](https://github.com/Amandot/devset)
+[![License](https://img.shields.io/github/license/Amandot/devset)](LICENSE)
+
+[Try the simulator](https://dev-set.vercel.app/#try) | [Contribute](CONTRIBUTING.md) | [Starter tasks](.github/community/issues.md) | [Roadmap](ROADMAP.md)
+
 Preview a repository's dependencies, prepare a development environment and start detected services.
 
 Requires Node.js 18.19 or newer in the 18.x series, or Node.js 20.5 and above. Use Node.js 22 or 24 for development.
@@ -16,6 +24,22 @@ npx devset run
 ```
 
 Review the preview before approving installation. Package managers and build tools can execute project code. DevSet stops on conflicting Node lockfiles, incomplete scans and invalid package manifests. A passing setup checks dependencies and configuration. Verify application behavior separately.
+
+## What changes in a full-stack project?
+
+For the [React and Django example](examples/fullstack-react-django), manual setup means finding two manifests, preparing a Python environment, installing both dependency sets and reading the environment template. Preview the plan from a DevSet checkout.
+
+```sh
+npx devset setup examples/fullstack-react-django --include-examples --dry-run
+```
+
+| Detected input | Proposed action |
+| --- | --- |
+| Frontend package.json | Run npm install in the frontend directory |
+| Backend requirements.txt | Create a local Python environment and install requirements |
+| .env.example | Prepare a missing .env without replacing your existing one |
+
+For an actual install, review the repository and run setup without the preview flag. Supply your own settings and configure any required database. Run services from the project directory. See the [support matrix](docs/supported-technologies.md) for other workflows.
 
 ## Commands
 
@@ -67,6 +91,19 @@ npm run benchmark
 The browser test needs Google Chrome. The benchmark times three scans of 10,000 temporary files. The check script includes a temporary consumer installation of the packed tarball and may need registry access. For a local example, build the CLI and run `node dist/cli.js setup examples/react-vite` then run `node ../../dist/cli.js run` from that example directory.
 
 See the [support matrix](docs/supported-technologies.md), [architecture](docs/architecture.md) and [operating precautions](docs/security.md).
+
+## Contributing
+
+New to DevSet? Follow the [first contribution walkthrough](CONTRIBUTING.md) and pick a [starter task](.github/community/issues.md). We welcome improvements to documentation, tests, detection rules and platform support. Browse [good first issues](https://github.com/Amandot/devset/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) and [pull requests](https://github.com/Amandot/devset/pulls) before starting.
+
+- [Development setup](docs/development.md) and [testing](docs/testing.md)
+- [Add a framework](docs/adding-a-framework.md) or [package manager](docs/adding-a-package-manager.md)
+- [Troubleshooting](docs/troubleshooting.md) and [private vulnerability reporting](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md) and [release process](docs/releases.md)
+
+## Contributors
+
+Maintained by [Aman Prajapati](https://github.com/Amandot). Thanks to everyone sharing reproducible examples, reviews and fixes. See [all contributors](https://github.com/Amandot/devset/graphs/contributors).
 
 ## License
 
