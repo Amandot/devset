@@ -45,17 +45,17 @@ export class DependencyAnalyzer {
         );
     for (const devScriptKey of keys) {
       const scriptVal = scripts[devScriptKey];
-      let port: number | undefined;
-
-      // Extract port if specified in script (e.g. -p 3000 or --port 5173 or PORT=3000)
-      const portMatch = scriptVal.match(/(?:--port=?|-p|PORT=)\s*(\d{1,5})/);
-      if (portMatch) {
-        port = parseInt(portMatch[1], 10);
-      } else if (keys.length === 1 && (devDependencies['vite'] || dependencies['vite'])) {
-        port = 5173;
-      } else if (keys.length === 1 && (dependencies['next'] || devDependencies['next'])) {
-        port = 3000;
-      }
+      // A dependency can be tooling only (e.g. NestJS with Vite for tests).
+      // Only infer defaults from an actual server command, never from the manifest.
+      const portMatch = scriptVal.match(/(?:^|\s)(?:--port(?:=|\s+)|-p\s*|PORT=)(\d{1,5})(?=\s|$)/);
+      const server = scriptVal.trim().replace(/^(?:npx|pnpm exec|yarn exec|bunx)\s+/, '');
+      const defaultPort = /^vite(?:\s+(?:dev|serve))?(?:\s+-|$)/.test(server)
+        ? 5173
+        : /^next\s+(?:dev|start)(?:\s|$)/.test(server)
+          ? 3000
+          : undefined;
+      const port = portMatch ? Number(portMatch[1]) : defaultPort;
+      const inferred = !portMatch && defaultPort && !/(?:^|\s)--strictPort(?:\s|$)/.test(server);
 
       runServices.push({
         name: devScriptKey.startsWith('dev:')
@@ -64,7 +64,8 @@ export class DependencyAnalyzer {
         command: 'npm',
         args: ['run', devScriptKey],
         directory: relativeDir,
-        port,
+        port: port && port <= 65535 ? port : undefined,
+        ...(inferred ? { inferredPort: true } : {}),
       });
     }
 

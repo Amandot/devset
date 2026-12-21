@@ -50,7 +50,10 @@ export async function runCommand(options: GlobalCliOptions = {}): Promise<void> 
   }
   if (!services.length) throw new Error('No matching services');
   if (options.dryRun) {
-    for (const s of services) logger.info(s.name + ' ' + s.command + ' ' + s.args?.join(' '));
+    for (const s of services) {
+      const hint = s.port ? ' (' + (s.inferredPort ? 'default port ' : 'port ') + s.port + ')' : '';
+      logger.info(s.name + ' ' + s.command + ' ' + (s.args || []).join(' ') + hint);
+    }
     return;
   }
   const manager = new ProcessManager(services);

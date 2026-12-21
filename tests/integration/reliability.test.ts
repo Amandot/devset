@@ -173,7 +173,7 @@ it('rejects cycles before launching any child', async () => {
 it('checks reserved service ports', async () => {
   const service = { name: 'one', directory: '.', command: 'node', port: 47111 };
   await expect(new ProcessManager([service, { ...service, name: 'two' }]).startAll(dir)).rejects.toThrow(
-    /Port/
+    /Port 47111 is assigned to both one and two/
   );
 });
 it('recognizes Java and detection-only languages', async () => {
@@ -272,4 +272,54 @@ it('starts a dependent service after a local listener is available', async () =>
     },
   ]).startAll(dir);
   expect(fs.readFileSync(path.join(dir, 'ok'), 'utf8')).toBe('connected');
+});
+
+it('does not assign Vite or Next defaults to a Nest backend with frontend tooling', async () => {
+  write('backend/package.json', {
+    scripts: { 'start:dev': 'nest start --watch --env-file .env' },
+    devDependencies: { vite: '^6', next: '^15' },
+  });
+  write('frontend/package.json', app);
+  const { runCommands } = await plan();
+  expect(runCommands.map((s) => [s.name, s.port])).toEqual([
+    ['backend', undefined],
+    ['frontend', 5173],
+  ]);
+  expect(runCommands[1].inferredPort).toBe(true);
+  expect(ServiceRunner.saveConfig(dir, 'erp', runCommands)).toBe(true);
+  expect(ServiceRunner.loadConfig(dir)?.services[1].inferredPort).toBe(true);
+});
+it.each([
+  ['vite preview', undefined, undefined],
+  ['next dev', 3000, true],
+  ['node app.js', undefined, undefined],
+  ['vite --port=5173', 5173, undefined],
+  ['PORT=4510 next dev', 4510, undefined],
+  ['node app.js --inspect-port=9229', undefined, undefined],
+  ['vite --port 0', undefined, undefined],
+] as const)('identifies actual listener hints in %s', async (script, port, inferred) => {
+  write('package.json', { scripts: { dev: script }, dependencies: { vite: '*', next: '*' } });
+  const service = (await plan()).runCommands[0];
+  expect(service.port).toBe(port);
+  expect(service.inferredPort).toBe(inferred);
+});
+it('blocks a real listener for explicit ports and readiness checks but allows advisory defaults', async () => {
+  const net = await import('node:net');
+  const server = net.createServer((c) => c.end());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as import('node:net').AddressInfo).port;
+    const svc = { name: 'web', directory: '.', command: 'node', args: ['--version'], port };
+    await expect(new ProcessManager([svc]).startAll(dir)).rejects.toThrow(
+      'Port ' + port + ' is in use on 127.0.0.1'
+    );
+    await expect(
+      new ProcessManager([{ ...svc, inferredPort: true, startupTimeoutMs: 100 }]).startAll(dir)
+    ).rejects.toThrow(/in use/);
+    await expect(
+      new ProcessManager([{ ...svc, inferredPort: true }]).startAll(dir)
+    ).resolves.toBeUndefined();
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

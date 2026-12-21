@@ -58,14 +58,40 @@ export class ProcessManager {
 
     logger.banner('DEVSET - MULTI-SERVICE RUNNER', 'Press Ctrl+C to stop all services');
 
-    const ports = new Set<number>();
+    const ports = new Map<number, string>();
     for (const { service } of this.services) {
       if (!service.port) continue;
-      if (ports.has(service.port) || (await listening(service.port)))
+      // Never block startup on a guessed port. Readiness checks, however,
+      // need an unambiguous target or they could accept an unrelated server.
+      if (
+        service.inferredPort &&
+        !service.healthPath &&
+        !service.startupTimeoutMs &&
+        !this.services.some((item) => item.service.dependsOn?.includes(service.name))
+      )
+        continue;
+      const previous = ports.get(service.port);
+      if (previous !== undefined)
         throw new Error(
-          'Port ' + service.port + ' is already assigned or in use. Check ' + service.name
+          'Port ' +
+            service.port +
+            ' is assigned to both ' +
+            previous +
+            ' and ' +
+            service.name +
+            '. Set different ports in their startup commands or devset.config.json.'
         );
-      ports.add(service.port);
+      ports.set(service.port, service.name);
+    }
+    for (const [port, name] of ports) {
+      if (await listening(port))
+        throw new Error(
+          'Port ' +
+            port +
+            ' is in use on 127.0.0.1. Stop the listener or change the port for ' +
+            name +
+            '.'
+        );
     }
     // Validate the entire service graph before launching anything.
     const services = new Map(this.services.map((item) => [item.service.name, item]));

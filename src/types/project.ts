@@ -53,6 +53,8 @@ export interface ComponentService {
   args?: string[];
   directory: string;
   port?: number;
+  /** Framework default only. The actual port can be set by project configuration. */
+  inferredPort?: boolean;
   dependsOn?: string[];
   healthPath?: string;
   startupTimeoutMs?: number;

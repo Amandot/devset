@@ -66,6 +66,7 @@ const ComponentServiceSchema = z.object({
   startupTimeoutMs: z.number().int().positive().max(600000).optional(),
   restartLimit: z.number().int().min(0).max(10).optional(),
   port: z.number().int().min(1).max(65535).optional(),
+  inferredPort: z.boolean().optional(),
   framework: z.string().max(64).optional(),
   env: z
     .record(z.string(), z.string())
