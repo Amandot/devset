@@ -1,0 +1,21 @@
+[
+  { "manager": "npm", "files": ["package-lock.json"], "locked": "npm ci", "install": "npm install" },
+  {
+    "manager": "pnpm",
+    "files": ["pnpm-lock.yaml"],
+    "locked": "pnpm install --frozen-lockfile",
+    "install": "pnpm install"
+  },
+  {
+    "manager": "yarn",
+    "files": ["yarn.lock"],
+    "locked": "yarn install --frozen-lockfile",
+    "install": "yarn install"
+  },
+  {
+    "manager": "bun",
+    "files": ["bun.lock", "bun.lockb"],
+    "locked": "bun install --frozen-lockfile",
+    "install": "bun install"
+  }
+]

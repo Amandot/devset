@@ -1,0 +1,45 @@
+name: Framework support
+description: Include the runtime and package manager.
+title: "[Framework support] "
+labels: ["framework"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Never share tokens, .env contents or private logs.
+        For sensitive reports follow [SECURITY.md](https://github.com/Amandot/devset/blob/main/SECURITY.md).
+  - type: input
+    id: framework-and-version
+    attributes:
+      label: Framework and version
+      description: Include the runtime and package manager.
+    validations:
+      required: true
+  - type: textarea
+    id: detection-evidence
+    attributes:
+      label: Detection evidence
+      description: Which dependencies, files or configuration distinguish this framework?
+    validations:
+      required: true
+  - type: textarea
+    id: example-project
+    attributes:
+      label: Example project
+      description: Provide a public repository or minimal file tree and sanitized manifests.
+    validations:
+      required: true
+  - type: textarea
+    id: setup-and-startup
+    attributes:
+      label: Setup and startup
+      description: Give expected commands, working directories and required tools.
+    validations:
+      required: true
+  - type: textarea
+    id: negative-example
+    attributes:
+      label: Negative example
+      description: Describe a similar project that should not match.
+    validations:
+      required: false

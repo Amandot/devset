@@ -390,13 +390,6 @@ if (sigContainer) {
 }
 
 /* ==================== LOCKFILES ==================== */
-const locks = [
-  ['package-lock.json', 'npm', 'npm ci', 'npm install'],
-  ['pnpm-lock.yaml', 'pnpm', 'pnpm install --frozen-lockfile', 'pnpm install'],
-  ['yarn.lock', 'yarn', 'yarn install --frozen-lockfile', 'yarn install'],
-  ['bun.lock', 'bun', 'bun install --frozen-lockfile', 'bun install']
-];
-
 const lockBox = $('#lockBox');
 if (lockBox) {
   lockBox.innerHTML =

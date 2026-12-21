@@ -1,0 +1,21 @@
+{
+  "bug": "d73a4a",
+  "enhancement": "a2eeef",
+  "documentation": "0075ca",
+  "good first issue": "7057ff",
+  "help wanted": "008672",
+  "cli": "2255aa",
+  "website": "6f42c1",
+  "framework": "5319e7",
+  "package-manager": "006b75",
+  "windows": "0052cc",
+  "linux": "1d76db",
+  "macos": "c5def5",
+  "performance": "fbca04",
+  "testing": "0e8a16",
+  "security": "b60205",
+  "accessibility": "098658",
+  "breaking change": "e99695",
+  "needs investigation": "f9d0c4",
+  "priority: high": "b60205"
+}

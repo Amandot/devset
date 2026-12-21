@@ -1,0 +1,38 @@
+name: Feature request
+description: Describe a specific workflow and who is affected.
+title: "[Feature request] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. Never share tokens, .env contents or private logs.
+        For sensitive reports follow [SECURITY.md](https://github.com/Amandot/devset/blob/main/SECURITY.md).
+  - type: textarea
+    id: user-problem
+    attributes:
+      label: User problem
+      description: Describe a specific workflow and who is affected.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-behavior
+    attributes:
+      label: Proposed behavior
+      description: Show a sample command, output or interaction.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Describe any workaround you already tried.
+    validations:
+      required: false
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility
+      description: Mention possible impacts on existing users and platforms.
+    validations:
+      required: false

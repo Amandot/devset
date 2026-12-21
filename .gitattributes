@@ -1,2 +1,6 @@
 # Match Prettier's LF output even when Git enables autocrlf on Windows.
 *.ts text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.mjs text eol=lf
+devset-site/lockfiles.js text eol=lf
