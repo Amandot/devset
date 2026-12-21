@@ -40,7 +40,7 @@ jobs:
           node -e "const v=require('./package.json').version,l=require('./package-lock.json'); if(process.env.RELEASE_VERSION.replace(/^v/,'')!==v || l.version!==v || l.packages[''].version!==v) throw Error('Release version, manifest and lockfile must match')"
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: distribution
           path: dist/
