@@ -85,7 +85,8 @@ export function createProgram() {
   // run command
   program
     .command('run')
-    .description('Concurrently run all detected frontend/backend services with colored prefix logs')
+    .description('Run services together. Press Tab to switch logs in interactive terminals')
+    .option('--plain', 'Stream prefixed logs without interactive tabs')
     .addOption(verboseOption)
     .action(async (cmdOpts, cmd) => {
       const opts = { ...program.opts(), ...(cmdOpts || {}), ...(cmd?.opts() || {}) };
