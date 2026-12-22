@@ -1,3 +1,4 @@
+import { supportsTabs } from '../../runner/dashboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { ProjectAnalyzer } from '../../analyzers/project-analyzer.js';
 import { logger } from '../../utils/logger.js';
 import type { GlobalCliOptions } from '../options.js';
 
-export async function runCommand(options: GlobalCliOptions = {}): Promise<void> {
+export async function runCommand(options: GlobalCliOptions & { plain?: boolean } = {}): Promise<void> {
   const projectRoot = process.cwd();
   if (options.verbose) logger.setLevel('verbose');
 
@@ -56,7 +57,12 @@ export async function runCommand(options: GlobalCliOptions = {}): Promise<void> 
     }
     return;
   }
-  const manager = new ProcessManager(services);
+  const manager = new ProcessManager(
+    services,
+    !options.plain && !options.json && supportsTabs()
+      ? { input: process.stdin, output: process.stdout }
+      : undefined
+  );
   await manager.startAll(projectRoot);
   if (manager.interrupted) process.exitCode = 130;
 }

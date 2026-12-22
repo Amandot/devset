@@ -66,6 +66,28 @@ Use `devset doctor --check-databases` to check local TCP listeners for PostgreSQ
 
 ## Running several services
 
+### Switch between service logs
+
+Run `devset run` in an interactive terminal. The first tab shows all services. Press **Tab** to cycle through each detected service and back to the combined view. Switching tabs keeps every service running.
+
+| Shortcut | Action |
+| --- | --- |
+| Tab / Shift+Tab or Right / Left | Next / previous tab |
+| 1-9 | Jump to a tab, starting with All Services |
+| Up / Down / End | Scroll the current view or return to live output |
+| T | Show or hide timestamps across all tabs (hidden by default) |
+| C | Clear only this view |
+| R | Restart the selected service after initial startup |
+| Ctrl+C | Stop all services and exit |
+
+Service labels match their tab colors. Logs retain the colors emitted by each tool. Set `NO_COLOR=1` to disable dashboard colors.
+
+Each view keeps the latest 1,000 entries in memory. After startup, a failed service stays visible for inspection and manual restart once its automatic retries run out. Other services keep running. A restart affects only the selected process tree. Initial startup and dependency readiness failures still stop the runner.
+
+Use `devset run --plain` for continuous prefixed logs and automatic shutdown on failure. CI, redirected streams and terminals without raw input use plain mode automatically.
+
+### Readiness and retries
+
 A service in devset.config.json can declare dependsOn as an array of service names. Give a prerequisite a port so DevSet can wait for its local TCP listener. Set startupTimeoutMs to a positive number of milliseconds to require a listener for a standalone service. Use restartLimit for up to ten retries after failures. The default is zero. For HTTP readiness, set `healthPath` to a path such as `/health` and supply a port. DevSet waits for a 2xx response from the local service. Without a health path it checks TCP readiness.
 
 When there is no conventional startup script, DevSet also looks for named `dev:*` scripts. Inspect detected services with `devset run --dry-run`.
