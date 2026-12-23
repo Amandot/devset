@@ -1,3 +1,5 @@
+import chalk from 'chalk';
+import { banner, orange } from './banner.js';
 import { Command } from 'commander';
 import { setupCommand } from './commands/setup.js';
 import { analyzeCommand } from './commands/analyze.js';
@@ -129,5 +131,13 @@ export function createProgram() {
     if (!setup && (opts.docker || opts.ignoreScripts || opts.retries))
       throw new Error('--docker and --ignore-scripts require setup');
   });
+  for (const cmd of [program, ...program.commands]) {
+    cmd.configureHelp({
+      styleTitle: (title) => chalk.bold(title),
+      styleSubcommandText: (name) => orange.bold(name),
+      styleOptionText: (flag) => chalk.cyan(flag),
+    });
+    cmd.addHelpText('before', banner('Help') + '\n');
+  }
   return program;
 }

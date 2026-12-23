@@ -20,29 +20,11 @@ export class Logger {
 
   banner(title: string, subtitle?: string): void {
     if (this.level === 'silent') return;
-    const width = 56;
-    const pad = (s: string, w: number) => {
-      const p = Math.max(0, w - s.length);
-      const left = Math.floor(p / 2);
-      const right = p - left;
-      return ' '.repeat(left) + s + ' '.repeat(right);
-    };
-
-    console.log();
-    console.log(chalk.cyan('╔' + '═'.repeat(width) + '╗'));
-    console.log(chalk.cyan('║') + chalk.bold.white(pad(title, width)) + chalk.cyan('║'));
-    if (subtitle) {
-      console.log(chalk.cyan('║') + chalk.dim.gray(pad(subtitle, width)) + chalk.cyan('║'));
-    }
-    console.log(chalk.cyan('╚' + '═'.repeat(width) + '╝'));
-    console.log();
+    console.log('\n' + chalk.green.bold('✓ ' + title));
+    if (subtitle) console.log(chalk.dim(subtitle));
   }
-
   section(title: string): void {
-    if (this.level === 'silent') return;
-    console.log();
-    console.log(chalk.bold.cyan(`▶ ${title}`));
-    console.log(chalk.dim('─'.repeat(Math.max(40, title.length + 4))));
+    if (this.level !== 'silent') console.log('\n' + chalk.dim.bold(title.toUpperCase()));
   }
 
   info(msg: string): void {

@@ -64,6 +64,12 @@ For an actual install, review the repository and run setup without the preview f
 
 Use `devset doctor --check-databases` to check local TCP listeners for PostgreSQL, MySQL, Redis and MongoDB URLs in `.env`, `.env.local` and `.env.development`. It reads keys ending in URL or URI and limits connections to loopback addresses. A successful check only establishes that a listener exists. Database authentication and migrations are separate tasks.
 
+## Watch setup progress
+
+During an interactive installation, press **Ctrl+O** to switch between the setup plan and live installer output. The installation continues while you switch views. Press **Ctrl+C** to cancel. The live view keeps the latest 200 lines in memory. Check logs for sensitive information before sharing them.
+
+Use `devset setup --verbose` for continuous output in terminal history. CI, redirected streams, dry runs and JSON output skip the interactive progress screen.
+
 ## Running several services
 
 ### Switch between service logs
