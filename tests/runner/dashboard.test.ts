@@ -1,4 +1,5 @@
 import { PassThrough } from 'node:stream';
+import { stripVTControlCharacters } from 'node:util';
 import { it, expect, vi } from 'vitest';
 import { Dashboard, supportsTabs } from '../../src/runner/dashboard.js';
 import { ProcessManager, type RunningService } from '../../src/runner/process-manager.js';
@@ -78,6 +79,41 @@ it('cycles, scrolls and clears independent histories, handles resize and restore
   expect(t.output.listenerCount('resize')).toBe(0);
   expect(t.frame()).toContain('\x1b[?1049l');
 });
+
+it.each([true, false])(
+  'toggles NestJS timestamps without adding a second clock (colors %s)',
+  (colors) => {
+    const t = terminal();
+    t.output.columns = 180;
+    const backend = service('backend');
+    const ui = new Dashboard([backend], vi.fn(), () => '', t.input, t.output, colors);
+    const frame = () => stripVTControlCharacters(t.frame());
+    const stamp = '23/12/2026, 11:31:59 am';
+    const body = '[RouterExplorer] Mapped {/reports/vendor-quality, GET} route +1ms';
+    ui.open();
+    try {
+      ui.log(backend, '\x1b[32m[Nest] 1460  - \x1b[39m' + stamp + '     \x1b[32mLOG\x1b[39m ' + body);
+      t.press('1');
+      expect(frame()).toContain('[backend] [Nest] 1460 LOG ' + body);
+      expect(frame()).not.toContain(stamp);
+      if (colors) expect(t.frame()).toContain('\x1b[32mLOG\x1b[39m');
+      t.press('t');
+      expect(frame()).toContain('[backend] [Nest] 1460  - ' + stamp);
+      expect(frame().match(/\d\d:\d\d:\d\d/g)).toEqual(['11:31:59']);
+      ui.log(backend, '[Nest] 1460  - 12/23/2026, 23:32:01   WARN Due 25/12/2026');
+      t.press('2');
+      expect(frame()).toContain('23:32:01');
+      t.press('t');
+      expect(frame()).not.toMatch(/\d\d:\d\d:\d\d/);
+      expect(frame()).toContain('[Nest] 1460 WARN Due 25/12/2026');
+      ui.log(backend, 'Delivery scheduled for ' + stamp);
+      t.press('1');
+      expect(frame()).toContain('Delivery scheduled for ' + stamp);
+    } finally {
+      ui.close();
+    }
+  }
+);
 
 it('uses plain logs in CI, dumb terminals and pipelines', () => {
   const { input, output } = terminal();

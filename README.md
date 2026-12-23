@@ -80,6 +80,8 @@ Run `devset run` in an interactive terminal. The first tab shows all services. P
 | R | Restart the selected service after initial startup |
 | Ctrl+C | Stop all services and exit |
 
+The dashboard hides standard NestJS date and time headers by default. Press **T** to restore the original timestamp without adding a second clock. Dates in messages and durations such as `+1ms` remain visible.
+
 Service labels match their tab colors. Logs retain the colors emitted by each tool. Set `NO_COLOR=1` to disable dashboard colors.
 
 Each view keeps the latest 1,000 entries in memory. After startup, a failed service stays visible for inspection and manual restart once its automatic retries run out. Other services keep running. A restart affects only the selected process tree. Initial startup and dependency readiness failures still stop the runner.
