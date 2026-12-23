@@ -1,9 +1,13 @@
+import { showBanner, field, safe } from '../banner.js';
+import chalk from 'chalk';
+import { logger } from '../../utils/logger.js';
 import { ProjectAnalyzer } from '../../analyzers/project-analyzer.js';
 import { runProcess } from '../../utils/process.js';
 import type { GlobalCliOptions } from '../options.js';
 import inquirer from 'inquirer';
 
 export async function composeCommand(action: string, options: GlobalCliOptions & { file?: string }) {
+  if (!options.json) showBanner('Compose');
   const args =
     action === 'up'
       ? ['up', '-d', '--wait']
@@ -37,20 +41,31 @@ export async function composeCommand(action: string, options: GlobalCliOptions &
   }
   const result = await runProcess('docker', command, { cwd: root });
   if (!result.success) throw new Error(result.stderr || 'Docker Compose failed');
-  if (options.json)
-    console.log(
-      JSON.stringify({
-        file,
-        action,
-        services:
-          action === 'status'
-            ? result.stdout
-                .trim()
-                .split(/\r?\n/)
-                .filter(Boolean)
-                .flatMap((line) => JSON.parse(line))
-            : [],
-      })
-    );
-  else console.log(result.stdout || result.stderr || 'Compose ' + action + ' completed');
+  const services =
+    action === 'status'
+      ? result.stdout
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .flatMap((line) => JSON.parse(line))
+      : [];
+  if (options.json) console.log(JSON.stringify({ file, action, services }));
+  else if (action === 'status') {
+    logger.section(safe(file));
+    if (!services.length) logger.info('No active services.');
+    for (const svc of services) {
+      const state = safe([svc.State, svc.Status].filter(Boolean).join(' · ') || 'Unknown');
+      console.log(
+        field(
+          chalk.bold(safe(svc.Name || svc.Service || 'Container')),
+          svc.State === 'running' ? chalk.green('● ' + state) : chalk.yellow(state)
+        )
+      );
+      if (svc.Ports) console.log(chalk.dim('  ' + safe(svc.Ports)));
+    }
+    logger.info('Containers run independently of the DevSet terminal.');
+  } else {
+    if (result.stdout || result.stderr) console.log(result.stdout || result.stderr);
+    logger.success('Compose ' + action + ' completed');
+  }
 }

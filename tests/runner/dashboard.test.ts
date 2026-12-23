@@ -1,3 +1,5 @@
+import { InstallView } from '../../src/cli/install-view.js';
+import type { SetupStep } from '../../src/types/setup-plan.js';
 import { PassThrough } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 import { it, expect, vi } from 'vitest';
@@ -207,4 +209,82 @@ it('honors disabled colors even if a service emits styling', () => {
   } finally {
     ui.close();
   }
+});
+
+it('shows reported URLs and framework details without promoting inferred ports to URLs', () => {
+  const t = terminal();
+  t.output.rows = 20;
+  const web = service('frontend');
+  web.service.framework = 'Vite';
+  web.service.port = 5173;
+  web.service.inferredPort = true;
+  web.detectedUrl = 'http://localhost:5174';
+  const api = service('backend');
+  api.service.framework = 'NestJS';
+  const ui = new Dashboard([web, api], vi.fn(), () => '', t.input, t.output);
+  ui.open();
+  try {
+    expect(t.frame()).toContain('http://localhost:5174');
+    expect(t.frame()).not.toContain('5173');
+    expect(t.frame()).toContain('Vite');
+    expect(t.frame()).toContain('NestJS');
+    t.press('3');
+    expect(t.frame()).not.toContain('http://localhost:5174');
+  } finally {
+    ui.close();
+  }
+});
+
+it('toggles live installer output, keeps progress, handles cancellation and restores stdin', () => {
+  const t = terminal();
+  t.output.rows = 16;
+  const cancel = vi.fn();
+  const steps: SetupStep[] = ['Check runtime', 'Install backend'].map((title, i) => ({
+    id: String(i),
+    order: i + 1,
+    title,
+    description: title,
+    directory: '.',
+    category: 'dependency-install',
+    status: 'pending',
+    isOptional: false,
+  }));
+  const view = new InstallView(steps, cancel, t.input, t.output);
+  expect(view.open()).toBe(true);
+  try {
+    view.step(steps[0], 'running');
+    view.step(steps[0], 'completed');
+    view.step(steps[1], 'running');
+    view.outputChunk('stdout', 'down');
+    view.outputChunk('stdout', 'loading\n');
+    view.outputChunk('stderr', 'warn\x1b[2Jing');
+    expect(t.frame()).toContain('1 of 2 complete');
+    expect(t.frame()).not.toContain('downloading');
+    t.press('\x0f');
+    expect(t.frame()).toContain('LIVE OUTPUT');
+    expect(t.frame()).toContain('downloading');
+    expect(t.frame()).toContain('warning');
+    expect(t.frame()).not.toContain('\x1b[2J');
+    t.press('\x0f');
+    expect(t.frame()).toContain('SETUP PLAN');
+    expect(t.frame()).not.toContain('downloading');
+    t.press('\x03');
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally {
+    view.close();
+  }
+  expect(t.raw.mock.calls).toEqual([[true], [false]]);
+  expect(t.input.listenerCount('data')).toBe(0);
+  expect(t.output.listenerCount('resize')).toBe(0);
+});
+
+it('leaves streams untouched if raw keyboard input is unavailable', () => {
+  const t = terminal();
+  t.raw.mockImplementation(() => {
+    throw new Error('unsupported');
+  });
+  const view = new InstallView([], vi.fn(), t.input, t.output);
+  expect(view.open()).toBe(false);
+  expect(t.frame()).toBe('');
+  expect(t.input.listenerCount('data')).toBe(0);
 });

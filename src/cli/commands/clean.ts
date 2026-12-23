@@ -4,12 +4,12 @@ import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { owned } from '../../utils/artifacts.js';
 import { logger } from '../../utils/logger.js';
-import { showBanner } from '../banner.js';
+import { showBanner, field, safe } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
 
 export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void> {
   const projectRoot = process.cwd();
-  showBanner();
+  showBanner('Clean');
   logger.info('Scanning for DevSet artifacts and generated virtual environments...');
 
   const targets = owned(projectRoot).map(({ file, dir }) => ({
@@ -22,10 +22,9 @@ export async function cleanCommand(options: GlobalCliOptions = {}): Promise<void
     return;
   }
 
-  console.log();
-  logger.warn('The following items were found:');
+  logger.section('Generated files');
   for (const t of targets) {
-    console.log(chalk.yellow(`  • ${t.label}`));
+    console.log(field(chalk.yellow(options.dryRun ? 'Would remove' : 'Remove'), safe(t.label)));
   }
   console.log();
 

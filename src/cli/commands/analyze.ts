@@ -1,7 +1,7 @@
 import chalk from 'chalk';
 import { ProjectAnalyzer } from '../../analyzers/project-analyzer.js';
 import { logger } from '../../utils/logger.js';
-import { showBanner } from '../banner.js';
+import { showBanner, projectSummary, serviceList, field, safe } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
 
 export async function analyzeCommand(
@@ -12,7 +12,7 @@ export async function analyzeCommand(
   if (options.verbose) logger.setLevel('verbose');
 
   if (!options.json) {
-    showBanner();
+    showBanner('Analyze');
     logger.info(`Analyzing project at: ${chalk.bold(rootDir)}`);
   }
 
@@ -24,37 +24,21 @@ export async function analyzeCommand(
     return;
   }
 
-  // Terminal report
-  console.log();
+  projectSummary(analysis);
   console.log(
-    chalk.bold('PROJECT CLASSIFICATION: ') + chalk.bold.cyan(analysis.projectType.toUpperCase())
+    chalk.dim(analysis.stats.scannedFiles + ' files scanned in ' + analysis.stats.scanDurationMs + ' ms')
   );
-  console.log(
-    chalk.dim(`Files scanned: ${analysis.stats.scannedFiles} (${analysis.stats.scanDurationMs}ms)`)
-  );
-
-  // Components Table
-  logger.section('Components Detected');
-  const compRows = analysis.components.map((c) => [
-    chalk.bold(c.name),
-    c.path === '.' ? 'root' : c.path,
-    c.type,
-    c.primaryLanguage || 'none',
-    c.primaryFramework || 'none',
-    c.primaryPackageManager || 'none',
-  ]);
-  logger.table(['Component', 'Path', 'Type', 'Language', 'Framework', 'Package Mgr'], compRows);
-
-  // Evidence and Technologies
-  logger.section('Detected Technologies & Confidence');
-  const techRows = analysis.technologies.map((t) => [
-    chalk.bold(t.name),
-    t.category,
-    t.confidence === 'confirmed' ? chalk.green('CONFIRMED') : chalk.yellow('POSSIBLE'),
-    t.score.toString(),
-    t.evidence.map((e) => e.source).join('; '),
-  ]);
-  logger.table(['Technology', 'Category', 'Status', 'Score', 'Primary Evidence'], techRows);
+  for (const error of analysis.errors || []) logger.error(error);
+  serviceList(analysis.components.flatMap((c) => c.runCommands));
+  logger.section('Technologies');
+  for (const t of analysis.technologies) {
+    const confidence =
+      t.confidence === 'confirmed' ? chalk.green('✓ Confirmed') : chalk.yellow('? Possible');
+    console.log(
+      field(chalk.bold(safe(t.name)), confidence + '  ' + chalk.dim(t.category + ' · ' + t.score))
+    );
+    if (options.verbose) console.log(chalk.dim('  ' + safe(t.evidence.map((e) => e.source).join(', '))));
+  }
 
   // Environment analysis
   logger.section('Environment & Configuration');
@@ -98,5 +82,6 @@ export async function analyzeCommand(
   }
 
   console.log();
-  logger.info('Run `devset` or `devset setup` to proceed with automated environment setup.');
+  if (!analysis.errors?.length)
+    logger.info('Preview setup with ' + chalk.bold('devset setup --dry-run'));
 }

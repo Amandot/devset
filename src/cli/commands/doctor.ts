@@ -5,14 +5,14 @@ import { localDatabases } from '../../validators/connectivity.js';
 import chalk from 'chalk';
 import { RuntimeValidator } from '../../validators/runtime-validator.js';
 import { logger } from '../../utils/logger.js';
-import { showBanner } from '../banner.js';
+import { showBanner, field, safe } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
 
 export async function doctorCommand(options: GlobalCliOptions = {}): Promise<void> {
   if (options.verbose && !options.json) logger.setLevel('verbose');
 
   if (!options.json) {
-    showBanner();
+    showBanner('Doctor');
     logger.info('Diagnosing installed runtimes and system tools...');
   }
 
@@ -53,20 +53,21 @@ export async function doctorCommand(options: GlobalCliOptions = {}): Promise<voi
     return;
   }
 
-  const rows = results.map((r) => [
-    chalk.bold(r.name),
-    r.category,
-    r.installed ? chalk.green('✓ INSTALLED') : chalk.red('✖ NOT FOUND'),
-    r.version ? chalk.dim(r.version) : '-',
-    r.notes ? chalk.yellow(r.notes) : '',
-  ]);
-
-  logger.section('System Environment Diagnostics');
-  logger.table(['Tool / Runtime', 'Category', 'Status', 'Version', 'Notes'], rows);
-
+  logger.section('System tools');
+  for (const r of results) {
+    console.log(
+      field(
+        chalk.bold(r.name),
+        r.installed ? chalk.green('✓ ' + safe(r.version || 'Installed')) : chalk.dim('– Not found')
+      )
+    );
+    if (r.notes) console.log(chalk.dim('  ' + safe(r.notes)));
+  }
+  if (options.checkDatabases) logger.section('Local databases');
   if (options.checkDatabases && !databases.length) logger.info('No local database URLs found');
   for (const db of databases)
     if (db.reachable) logger.success(db.name + ' accepts TCP connections on ' + db.port);
+  if (problems.length) logger.section('Needs attention');
   for (const issue of problems) logger.error(issue);
   if (!problems.length) logger.success('No issues found in checked project requirements.');
 }

@@ -1,3 +1,4 @@
+import { showBanner } from '../banner.js';
 import { supportsTabs } from '../../runner/dashboard.js';
 import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ export async function runCommand(options: GlobalCliOptions & { plain?: boolean }
   const projectRoot = process.cwd();
   if (options.verbose) logger.setLevel('verbose');
 
+  if (!options.json) showBanner('Run');
   // Try loading saved config first
   const config = ServiceRunner.loadConfig(projectRoot);
   if (!config && fs.existsSync(path.join(projectRoot, ServiceRunner.CONFIG_FILE)))
@@ -35,7 +37,14 @@ export async function runCommand(options: GlobalCliOptions & { plain?: boolean }
     }
     if (services.length && !isDeepStrictEqual(JSON.parse(JSON.stringify(discovered)), services))
       logger.warn('Generated configuration is stale. Using the current project scripts.');
-    services = discovered;
+    // Decorate only the runtime copy. Generated service configs stay unchanged.
+    const components = new Map(analysis.components.map((c) => [c.path, c]));
+    services = discovered.map((svc) => {
+      if (svc.framework) return svc;
+      const comp = components.get(svc.directory);
+      const frameworks = comp?.frameworks.filter((f) => f.confidence === 'confirmed').map((f) => f.name);
+      return { ...svc, framework: frameworks?.join(' + ') || comp?.primaryFramework };
+    });
   }
 
   if (options.filter) {

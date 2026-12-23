@@ -66,7 +66,7 @@ export class ProcessManager {
       return;
     }
 
-    logger.banner('DEVSET - MULTI-SERVICE RUNNER', 'Press Ctrl+C to stop all services');
+    if (!this.terminal) logger.info('Press Ctrl+C to stop all services');
 
     const ports = new Map<number, string>();
     for (const { service } of this.services) {
@@ -297,7 +297,7 @@ export class ProcessManager {
           )?.[0];
           if (url && !item.detectedUrl) {
             item.detectedUrl = url;
-            log(chalk.green('Reported URL ' + url));
+            if (!this.dashboard) log(chalk.green('Reported URL ' + url));
           }
           log(line);
         });

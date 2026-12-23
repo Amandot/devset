@@ -1,3 +1,4 @@
+import { heading, orange, pair, safe } from '../cli/banner.js';
 import stringWidth from 'string-width';
 import chalk from 'chalk';
 import { emitKeypressEvents, type Key } from 'node:readline';
@@ -229,7 +230,6 @@ export class Dashboard {
     const count = (status: string) => this.services.filter((s) => s.status === status).length;
     const failures = count('failed');
     const title =
-      'DEVSET  ' +
       count('running') +
       '/' +
       this.services.length +
@@ -245,7 +245,7 @@ export class Dashboard {
         (status && status !== 'running' ? ' ' + (status === 'failed' ? '! FAILED' : status) : '');
       const active = i === this.selected;
       const tab = active ? '[ ' + label + ' ]' : label;
-      const paint = status === 'failed' ? chalk.red : (this.services[i - 1]?.color ?? chalk.green);
+      const paint = status === 'failed' ? chalk.red : (this.services[i - 1]?.color ?? orange);
       if (!this.colors) return tab;
       return active ? chalk.bold.inverse(paint(tab)) : paint(tab);
     });
@@ -253,7 +253,39 @@ export class Dashboard {
     if (stringWidth(bar) > width)
       bar = tabs[this.selected] + '  (' + (this.selected + 1) + '/' + tabs.length + ')';
     const view = this.views[this.selected];
-    const room = Math.max(0, height - 3);
+    const header = [bar];
+    if (height >= 3) {
+      const status = this.colors ? (failures ? chalk.red(title) : chalk.green(title)) : title;
+      header.unshift(width < 36 ? status : heading(status, width, this.colors));
+    }
+    if (height >= 13 && width >= 38) {
+      const shown = this.selected ? [this.services[this.selected - 1]] : this.services;
+      const capacity = Math.min(6, height - 11);
+      const divider = '─'.repeat(Math.min(width, 108));
+      header.push(this.colors ? chalk.dim(divider) : divider);
+      for (const item of shown.slice(0, capacity)) {
+        const name = safe(item.service.name);
+        const label = (item.status === 'running' ? '● ' : '○ ') + name;
+        const paint = item.status === 'failed' ? chalk.red : item.color;
+        const service = this.colors ? paint(label) : label;
+        const detail = safe(item.service.framework || item.service.command);
+        const endpoint =
+          item.status === 'running' && item.detectedUrl
+            ? this.colors
+              ? chalk.blueBright.underline(item.detectedUrl)
+              : item.detectedUrl
+            : item.status;
+        const left = service + ' '.repeat(Math.max(2, 20 - stringWidth(label))) + detail;
+        const size = Math.min(width, 108);
+        header.push(
+          pair(stringWidth(left) + stringWidth(endpoint) + 2 <= size ? left : service, endpoint, size)
+        );
+      }
+      if (shown.length > capacity)
+        header.push('+' + (shown.length - capacity) + ' more · Tab to inspect');
+      header.push(this.colors ? chalk.dim(divider) : divider);
+    }
+    const room = Math.max(0, height - header.length - 1);
     // Reflow only the rows needed for this viewport, including after a resize.
     const visible: string[] = [];
     for (let i = view.lines.length - 1; i >= 0 && visible.length < room + view.offset; i--) {
@@ -273,13 +305,11 @@ export class Dashboard {
     while (shortcuts.length > 1 && shortcuts.join('   ').length > width) shortcuts.pop();
     const help = this.notice || shortcuts.join('   ');
     const rows = [
-      bar,
+      ...header,
       ...body,
       ...Array(room - body.length).fill(''),
       this.colors ? chalk.dim(help) : help,
     ];
-    if (height >= 3)
-      rows.unshift(!this.colors ? title : failures ? chalk.red.bold(title) : chalk.bold(title));
     this.output.write(
       '\x1b[H' +
         rows

@@ -10,7 +10,9 @@ import { ExecutionEngine } from '../../core/execution-engine.js';
 import { ServiceRunner } from '../../runner/service-runner.js';
 import { readJsonSafe, resolveWithinRoot } from '../../utils/filesystem.js';
 import { logger } from '../../utils/logger.js';
-import { showBanner } from '../banner.js';
+import { InstallView } from '../install-view.js';
+import { supportsTabs } from '../../runner/dashboard.js';
+import { showBanner, projectSummary, serviceList, safe, orange } from '../banner.js';
 import type { GlobalCliOptions } from '../options.js';
 
 export async function setupCommand(
@@ -39,42 +41,19 @@ export async function setupCommand(
     if (!result.success) process.exitCode ||= 1;
     return;
   }
-  showBanner();
-  logger.info(`Scanning project at: ${chalk.bold(rootDir)}...`);
+  showBanner('Setup');
+  logger.info(`Scanning ${chalk.bold(safe(rootDir))}…`);
 
   const analysis = await ProjectAnalyzer.analyze(rootDir, options);
 
-  // Print detected stack
-  console.log();
-  for (const tech of analysis.technologies) {
-    if (tech.confidence === 'confirmed') {
-      logger.success(`${tech.name} detected (${tech.category})`);
-    }
-  }
-
-  console.log();
-  console.log(chalk.bold('PROJECT TYPE: ') + chalk.bold.cyan(analysis.projectType.toUpperCase()));
-
-  for (const comp of analysis.components) {
-    console.log();
-    console.log(
-      chalk.bold.magenta(comp.name.toUpperCase()) +
-        (comp.path !== '.' ? chalk.dim(` (${comp.path})`) : '')
-    );
-    if (comp.primaryFramework) {
-      console.log(`  Framework: ${chalk.white(comp.primaryFramework)}`);
-    }
-    if (comp.primaryLanguage) {
-      console.log(`  Language: ${chalk.white(comp.primaryLanguage)}`);
-    }
-    if (comp.primaryPackageManager) {
-      console.log(`  Package Manager: ${chalk.white(comp.primaryPackageManager)}`);
-    }
-  }
+  projectSummary(analysis);
+  const detected = analysis.technologies
+    .filter((t) => t.confidence === 'confirmed')
+    .map((t) => safe(t.name));
+  if (options.verbose && detected.length) console.log(chalk.dim(detected.join(' · ')));
 
   if (analysis.environment.exampleEnvFiles.length > 0) {
-    console.log();
-    console.log(chalk.bold.yellow('ENVIRONMENT'));
+    logger.section('Environment');
     console.log(`  Example: ${analysis.environment.exampleEnvFiles.join(', ')}`);
     if (analysis.environment.existingEnvFiles.length === 0) {
       console.log(chalk.yellow(`  Status: .env file missing (template available)`));
@@ -129,29 +108,14 @@ export async function setupCommand(
 
     if (plan.runCommands.length > 0) {
       console.log();
-      console.log(chalk.bold.cyan('Configured Services:'));
-      for (const svc of plan.runCommands) {
-        console.log(
-          `  • ${chalk.bold(svc.name)}: ${svc.command} ${(svc.args || []).join(' ')} (in ${svc.directory})`
-        );
-      }
-
-      const hasDevAll = ServiceRunner.hasDevAllScript(rootDir);
-      console.log();
-      logger.info('To start all services together, run:');
-      console.log(chalk.bold.green('   npx devset run'));
-      if (hasDevAll) {
-        console.log(chalk.dim('   or'));
-        console.log(chalk.bold.green('   npm run dev:all'));
-      }
-      console.log(chalk.dim('   (or `devset run` if installed globally)'));
+      nextSteps(plan, rootDir);
     }
     return;
   }
 
   logger.section('SETUP PLAN');
   plan.steps.forEach((step, idx) => {
-    console.log(`  ${idx + 1}. ${chalk.bold(step.title)}`);
+    console.log(orange(String(idx + 1).padStart(2, '0')) + '  ' + chalk.bold(safe(step.title)));
     if (step.command) {
       const cmdDisplay =
         options.ignoreScripts &&
@@ -159,7 +123,7 @@ export async function setupCommand(
         !step.command.includes('--ignore-scripts')
           ? `${step.command} ${scriptFlag(step.executable || step.command.split(' ')[0], step.args || [], path.resolve(plan.projectRoot, step.directory))}`
           : step.command;
-      console.log(chalk.dim(`     Command: ${cmdDisplay} (in ${step.directory})`));
+      console.log(chalk.dim('    ' + safe(step.directory) + '  ›  ' + safe(cmdDisplay)));
     }
   });
 
@@ -194,8 +158,7 @@ export async function setupCommand(
         "Dependency installation may run the project's own install scripts. Use --ignore-scripts for Node package installs."
       );
     }
-    logger.info(chalk.yellow.bold('[DRY-RUN MODE ACTIVE]'));
-    logger.info('Simulating plan execution without modifying files or installing packages...');
+    logger.info('Dry run · no files will change.');
     const engine = new ExecutionEngine();
     const result = await engine.executePlan(plan, {
       dryRun: true,
@@ -256,28 +219,37 @@ export async function setupCommand(
           logger.warn('Kept existing configuration or could not save generated services.');
       }
 
-      console.log(chalk.bold.cyan('Configured Services:'));
-      for (const svc of plan.runCommands) {
-        console.log(
-          `  • ${chalk.bold(svc.name)}: ${svc.command} ${(svc.args || []).join(' ')} (in ${svc.directory})`
-        );
-      }
-      console.log();
-
-      // Mention an existing DevSet shortcut only.
-      const hasDevAll = ServiceRunner.hasDevAllScript(rootDir);
-      logger.info('To start all services together, run:');
-      console.log(chalk.bold.green('   npx devset run'));
-      if (hasDevAll) {
-        console.log(chalk.dim('   or'));
-        console.log(chalk.bold.green('   npm run dev:all'));
-      }
-      console.log(chalk.dim('   (or `devset run` if installed globally)'));
+      nextSteps(plan, rootDir);
     }
   } else {
     process.exitCode ||= 1;
-    logger.error('Setup encountered issues. Check the log above for details.');
+    const failed = execResult.stepResults.find((s) => s.status === 'failed');
+    const step = plan.steps.find((s) => s.id === failed?.stepId);
+    if (process.exitCode === 130) {
+      logger.warn('Setup cancelled.');
+      return;
+    }
+    logger.error(
+      step
+        ? 'Setup stopped at step ' + step.order + ' of ' + plan.steps.length
+        : 'Setup encountered issues.'
+    );
+    if (step?.componentName) logger.info('Component  ' + safe(step.componentName));
+    if (step?.command) logger.info('Command  ' + safe(step.command));
+    logger.section('Next step');
+    logger.info(
+      /ETIMEDOUT|EAI_AGAIN|ECONNRESET/.test(failed?.error || '')
+        ? 'Check your network and registry access before retrying with --retries 2.'
+        : 'Review the error above. Use --verbose for full command output.'
+    );
   }
+}
+
+function nextSteps(plan: SetupPlan, rootDir: string) {
+  serviceList(plan.runCommands);
+  logger.section('Next step');
+  console.log(orange.bold('  npx devset run'));
+  if (ServiceRunner.hasDevAllScript(rootDir)) console.log(chalk.dim('  or npm run dev:all'));
 }
 
 async function execute(plan: SetupPlan, options: GlobalCliOptions) {
@@ -285,20 +257,40 @@ async function execute(plan: SetupPlan, options: GlobalCliOptions) {
   const stop = () => controller.abort();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  const view =
+    !options.json && !options.dryRun && !options.verbose && supportsTabs()
+      ? new InstallView(plan.steps, stop)
+      : undefined;
   const spinner = ora({ isSilent: options.json || options.dryRun });
   try {
-    return await new ExecutionEngine().executePlan(plan, {
+    const interactive = view?.open();
+    const result = await new ExecutionEngine().executePlan(plan, {
       ...options,
       signal: controller.signal,
-      onOutput: (stream, data) => process[stream].write(data),
+      verbose: interactive || options.verbose,
+      onOutput: (stream, data) => {
+        if (interactive) view?.outputChunk(stream, data);
+        else process[stream].write(data);
+      },
       onStep: (step, status, error) => {
+        if (interactive) return view?.step(step, status);
         const title = '[' + step.order + '/' + plan.steps.length + '] ' + step.title;
         if (status === 'running') spinner.start(title);
         else if (status === 'completed') spinner.succeed(title);
         else spinner.fail(title + ' ' + (error || ''));
       },
     });
+    if (interactive) {
+      view?.close();
+      for (const step of result.stepResults) {
+        if (step.status === 'completed') logger.success(safe(step.title));
+        if (step.status === 'failed')
+          logger.error(safe(step.title) + ' — ' + safe(step.error || 'Failed'));
+      }
+    }
+    return result;
   } finally {
+    view?.close();
     spinner.stop();
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
