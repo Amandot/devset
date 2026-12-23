@@ -7,7 +7,7 @@ import type { RunningService } from './process-manager.js';
 
 const clean = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 const limit = 1000;
-type Entry = { text: string; time: string };
+type Entry = { text: string; time: string; original?: string };
 const sgr = /(\x1b\[[\d;]{0,64}m)/g;
 const reset = '\x1b[0m';
 
@@ -19,8 +19,31 @@ function styledText(text: string) {
     .join('');
 }
 
+// Match only the Nest logger header. Dates in the message and elapsed times are data.
+const nestHeader =
+  /^(\s*\[Nest\]\s+\d+)\s+-\s+\d{1,4}[./-]\d{1,2}[./-]\d{1,4},?\s+\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?(?:\s*[ap]\.?m\.?)?\s+(?=(?:LOG|WARN|ERROR|DEBUG|VERBOSE|FATAL)\b)/i;
+
+function withoutNestTimestamp(line: string) {
+  const header = nestHeader.exec(stripVTControlCharacters(line));
+  if (!header) return line;
+  const start = header[1].length;
+  const end = header[0].length;
+  // Match visible characters while keeping color changes around the removed span.
+  let offset = 0;
+  return line
+    .split(sgr)
+    .map((part, i) => {
+      if (i % 2) return part;
+      const from = offset;
+      offset += part.length;
+      if (offset <= start || from >= end) return part;
+      return (from <= start ? part.slice(0, start - from) + ' ' : '') + part.slice(end - from);
+    })
+    .join('');
+}
+
 function wrap(entry: Entry, width: number, timestamps: boolean) {
-  const text = (timestamps ? entry.time + ' ' : '') + entry.text;
+  const text = timestamps ? (entry.original ?? entry.time + ' ' + entry.text) : entry.text;
   const rows: string[] = [];
   let row = '',
     used = 0,
@@ -128,11 +151,16 @@ export class Dashboard {
     const line =
       (this.colors ? styledText : clean)(message.slice(0, 4096)) +
       (message.length > 4096 ? ' [...truncated]' : '');
+    const compact = withoutNestTimestamp(line);
     for (const i of [0, index]) {
       const view = this.views[i];
       const label = '[' + this.views[index].name + ']';
       const prefix = i === 0 ? (this.colors ? item.color(label) : label) + ' ' : '';
-      const entry = { time, text: prefix + line };
+      const entry = {
+        time,
+        text: prefix + compact,
+        original: compact === line ? undefined : prefix + line,
+      };
       view.lines.push(entry);
       if (view.lines.length > limit) view.lines.shift();
       if (view.offset) view.offset += wrap(entry, this.output.columns || 80, this.timestamps).length;
